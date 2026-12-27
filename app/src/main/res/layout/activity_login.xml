@@ -17,22 +17,25 @@
             android:layout_gravity="center"
             android:background="@drawable/bg_panel"
             android:orientation="vertical"
-            android:padding="28dp">
+            android:paddingStart="28dp"
+            android:paddingTop="24dp"
+            android:paddingEnd="28dp"
+            android:paddingBottom="24dp">
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/app_name"
                 android:textColor="@color/accent"
-                android:textSize="32sp"
+                android:textSize="28sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
-                android:layout_marginBottom="18dp"
-                android:text="Sign in with the Xtream Codes login from your IPTV provider (server, username and password)."
+                android:layout_marginBottom="14dp"
+                android:text="Sign in with the Xtream Codes login from your IPTV provider."
                 android:textColor="@color/text_dim"
                 android:textSize="15sp" />
 
@@ -43,36 +46,42 @@
             <EditText
                 android:id="@+id/login_server"
                 style="@style/Input"
+                android:paddingTop="11dp"
+                android:paddingBottom="11dp"
                 android:hint="http://example.com:8080"
                 android:imeOptions="actionNext"
                 android:inputType="textUri" />
 
             <TextView
                 style="@style/Header"
-                android:layout_marginTop="14dp"
+                android:layout_marginTop="12dp"
                 android:text="Username" />
 
             <EditText
                 android:id="@+id/login_username"
                 style="@style/Input"
+                android:paddingTop="11dp"
+                android:paddingBottom="11dp"
                 android:imeOptions="actionNext"
                 android:inputType="text|textNoSuggestions" />
 
             <TextView
                 style="@style/Header"
-                android:layout_marginTop="14dp"
+                android:layout_marginTop="12dp"
                 android:text="Password" />
 
             <EditText
                 android:id="@+id/login_password"
                 style="@style/Input"
+                android:paddingTop="11dp"
+                android:paddingBottom="11dp"
                 android:imeOptions="actionDone"
                 android:inputType="textVisiblePassword|textNoSuggestions" />
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="22dp"
+                android:layout_marginTop="18dp"
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 
@@ -88,6 +97,15 @@
                     android:layout_marginStart="16dp"
                     android:indeterminateTint="@color/accent"
                     android:visibility="gone" />
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="16dp"
+                    android:layout_weight="1"
+                    android:text="Tip: the Fire TV phone app has a keyboard for typing."
+                    android:textColor="@color/text_dim"
+                    android:textSize="13sp" />
             </LinearLayout>
 
             <TextView
@@ -99,13 +117,6 @@
                 android:textSize="15sp"
                 android:visibility="gone" />
 
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="16dp"
-                android:text="Tip: the Amazon Fire TV app on your phone has a keyboard, which makes typing easier."
-                android:textColor="@color/text_dim"
-                android:textSize="13sp" />
         </LinearLayout>
     </FrameLayout>
 </ScrollView>
