@@ -2,10 +2,16 @@ package com.tchabra.couchtv.ui
 
 import android.content.Context
 import android.content.Intent
+import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
+import com.tchabra.couchtv.data.Details
+import com.tchabra.couchtv.data.Episode
 import com.tchabra.couchtv.data.Kind
 import com.tchabra.couchtv.data.Prefs
 import com.tchabra.couchtv.data.SavedItem
 import com.tchabra.couchtv.data.Xtream
+import com.tchabra.couchtv.util.toast
+import kotlinx.coroutines.launch
 
 data class PlayItem(
     val saved: SavedItem,
@@ -43,6 +49,20 @@ object Playback {
         return PlayItem(s, url, null, false, s.id.toIntOrNull() ?: 0)
     }
 
+    fun episodeLabel(e: Episode): String = if (e.season > 0) "S${e.season} E${e.number}" else "E${e.number}"
+
+    /** The storable form of an episode: its own title, with the show's name as the subtitle. */
+    fun episodeItem(e: Episode, showId: String, showName: String, cover: String?) = SavedItem(
+        kind = Kind.EPISODE,
+        id = e.id,
+        title = e.title,
+        image = e.image ?: cover,
+        ext = e.ext,
+        parentId = showId,
+        subtitle = showName,
+        label = episodeLabel(e)
+    )
+
     fun playChannels(ctx: Context, channels: List<SavedItem>, index: Int) {
         if (channels.isEmpty()) return
         // Keep very large categories manageable: a window around the chosen channel.
@@ -55,6 +75,43 @@ object Playback {
             first -= from
         }
         start(ctx, liveItems(list), first, 0L)
+    }
+
+    /** Plays a season from one episode on, so the next episode follows automatically. */
+    fun playEpisodes(ctx: Context, episodes: List<SavedItem>, index: Int, fromStart: Boolean = false) {
+        val items = episodes.mapNotNull { vodItem(it) }
+        if (items.isEmpty()) return
+        val first = index.coerceIn(0, items.size - 1)
+        val position = if (fromStart) 0L else Prefs.progressOf(items[first].saved.key)?.first ?: 0L
+        start(ctx, items, first, position)
+    }
+
+    /** Picks up a movie or episode where it was left (or starts a channel). */
+    fun resume(activity: AppCompatActivity, item: SavedItem) {
+        when (item.kind) {
+            Kind.LIVE -> playChannels(activity, listOf(item), 0)
+            Kind.MOVIE -> vodItem(item)?.let { start(activity, listOf(it), 0, Prefs.progressOf(item.key)?.first ?: 0L) }
+            Kind.SERIES -> SeriesActivity.open(activity, item)
+            Kind.EPISODE -> {
+                val showId = item.parentId
+                if (showId == null) {
+                    playEpisodes(activity, listOf(item), 0)
+                    return
+                }
+                activity.lifecycleScope.launch {
+                    val d = Details.seriesOrNull(showId)
+                    val season = d?.episodes?.values?.firstOrNull { list -> list.any { it.id == item.id } }
+                    if (d == null || season == null) {
+                        if (d == null) activity.toast("Couldn't load the next episodes")
+                        playEpisodes(activity, listOf(item), 0)
+                        return@launch
+                    }
+                    val showName = item.subtitle ?: d.name
+                    val list = season.map { episodeItem(it, showId, showName, d.cover ?: item.image) }
+                    playEpisodes(activity, list, season.indexOfFirst { it.id == item.id })
+                }
+            }
+        }
     }
 
     fun start(ctx: Context, items: List<PlayItem>, index: Int, positionMs: Long) {

@@ -7,9 +7,9 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.TextView
+import androidx.core.view.isVisible
 import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.lifecycleScope
-import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.tchabra.couchtv.R
 import com.tchabra.couchtv.data.Kind
@@ -20,7 +20,6 @@ import com.tchabra.couchtv.data.Prefs
 import com.tchabra.couchtv.data.SavedItem
 import com.tchabra.couchtv.data.Section
 import com.tchabra.couchtv.data.Show
-import com.tchabra.couchtv.util.autoSpan
 import com.tchabra.couchtv.util.friendlyError
 import com.tchabra.couchtv.util.toast
 import kotlinx.coroutines.CancellationException
@@ -30,39 +29,32 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-class SearchScreen(host: MainActivity) : Screen(host) {
-    override val root: View = host.layoutInflater.inflate(R.layout.screen_search, host.contentFrame, false)
+class SearchScreen(host: MainActivity) : Screen(host), CardActions {
+    override val root: View = host.layoutInflater.inflate(R.layout.screen_rails, host.contentFrame, false)
 
-    private val input: EditText = root.findViewById(R.id.search_input)
-    private val status: TextView = root.findViewById(R.id.search_status)
-    private val results: RecyclerView = root.findViewById(R.id.search_results)
+    private val input: EditText = root.findViewById(R.id.rails_search)
+    private val status: TextView = root.findViewById(R.id.rails_status)
+    private val list: RecyclerView = root.findViewById(R.id.rails_list)
+    private val adapter = RailAdapter(this, host.lifecycleScope)
 
     private var typingJob: Job? = null
     private var searchJob: Job? = null
-    private var lastLiveResults: List<SavedItem> = emptyList()
 
-    private val adapter = TileAdapter(
-        onClick = { e, _ -> open(e.item) },
-        onMenu = { e, p ->
-            val added = Prefs.toggleFavorite(e.item)
-            refreshTile(p)
-            host.toast(if (added) "Added to Favorites" else "Removed from Favorites")
-        },
-        onLeft = { p -> leftFromGrid(p) }
-    )
+    private val hint = "Type at least 2 letters. Searches every channel, movie and show."
 
     init {
-        val lm = GridLayoutManager(host, 5)
-        lm.spanSizeLookup = adapter.spanLookup(lm)
-        results.layoutManager = lm
-        results.adapter = adapter
-        results.itemAnimator = null
-        status.text = "Type at least 2 letters. Searches every channel, movie and show."
+        root.findViewById<TextView>(R.id.rails_heading).text = host.getString(R.string.search)
+        input.isVisible = true
+        status.isVisible = true
+        status.text = hint
+        list.layoutManager = TopSnapLayoutManager(host)
+        list.adapter = adapter
+        list.itemAnimator = null
 
         input.doAfterTextChanged {
             typingJob?.cancel()
             typingJob = host.lifecycleScope.launch {
-                delay(500)
+                delay(450)
                 search()
             }
         }
@@ -77,31 +69,37 @@ class SearchScreen(host: MainActivity) : Screen(host) {
                 false
             }
         }
-    }
-
-    override fun onShown() {
-        results.autoSpan(138)
+        input.setOnKeyListener { _, keyCode, event ->
+            if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN && event.action == KeyEvent.ACTION_DOWN && adapter.rails.isNotEmpty()) {
+                hideKeyboard()
+                list.focusRail(0, 0)
+                true
+            } else {
+                false
+            }
+        }
     }
 
     override fun onResume() {
-        adapter.notifyDataSetChanged()
+        if (host.isCurrent(this)) adapter.notifyDataSetChanged()
     }
+
+    override fun onHidden() = hideKeyboard()
 
     override fun focusContent(): Boolean = input.requestFocus()
 
-    private fun refreshTile(position: Int) {
-        adapter.refresh(position)
+    override fun onBack(): Boolean {
+        // From the results, Back returns to the search box first.
+        if (list.hasFocus()) {
+            input.requestFocus()
+            return true
+        }
+        return false
     }
 
     private fun hideKeyboard() {
         val imm = host.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
         imm?.hideSoftInputFromWindow(input.windowToken, 0)
-    }
-
-    private fun leftFromGrid(position: Int): Boolean {
-        val lm = results.layoutManager as? GridLayoutManager ?: return false
-        if (lm.spanSizeLookup.getSpanIndex(position, lm.spanCount) != 0) return false
-        return host.focusNav()
     }
 
     private fun matches(name: String, words: List<String>): Boolean = words.all { name.contains(it, ignoreCase = true) }
@@ -111,81 +109,72 @@ class SearchScreen(host: MainActivity) : Screen(host) {
         searchJob?.cancel()
         if (query.length < 2) {
             adapter.submit(emptyList())
-            status.text = "Type at least 2 letters. Searches every channel, movie and show."
+            status.text = hint
             return
         }
         val words = query.split(Regex("\\s+")).filter { it.isNotBlank() }
         searchJob = host.lifecycleScope.launch {
             val needsLoad = Library.liveSection == null || Library.movieSection == null || Library.seriesSection == null
             if (needsLoad) status.text = "Loading your full library for search (first time only)…"
-            var live: Section<LiveChannel>? = null
-            var movies: Section<Movie>? = null
-            var shows: Section<Show>? = null
             var problem: String? = null
-            try {
-                live = Library.live(host)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                problem = friendlyError(e)
-            }
-            try {
-                movies = Library.movies(host)
+            suspend fun <T> attempt(block: suspend () -> Section<T>): Section<T>? = try {
+                block()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 problem = problem ?: friendlyError(e)
+                null
             }
-            try {
-                shows = Library.series(host)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                problem = problem ?: friendlyError(e)
-            }
+            val live: Section<LiveChannel>? = attempt { Library.live(host) }
+            val movies: Section<Movie>? = attempt { Library.movies(host) }
+            val shows: Section<Show>? = attempt { Library.series(host) }
 
-            val liveHits = live?.items.orEmpty()
-            val movieHits = movies?.items.orEmpty()
-            val showHits = shows?.items.orEmpty()
-            val entries = withContext(Dispatchers.Default) {
-                val out = ArrayList<GridEntry>()
-                val ch = liveHits.filter { matches(it.name, words) }
-                val mv = movieHits.filter { matches(it.name, words) }
-                val sh = showHits.filter { matches(it.name, words) }
+            val counts = IntArray(3)
+            val rails = withContext(Dispatchers.Default) {
+                val out = ArrayList<Rail>()
+                val ch = live?.items.orEmpty().filter { matches(it.name, words) }
+                val mv = movies?.items.orEmpty().filter { matches(it.name, words) }
+                val sh = shows?.items.orEmpty().filter { matches(it.name, words) }
+                counts[0] = ch.size
+                counts[1] = mv.size
+                counts[2] = sh.size
                 if (ch.isNotEmpty()) {
-                    out.add(GridEntry.Header("Channels · ${ch.size}"))
-                    ch.take(60).forEach { out.add(GridEntry.Tile(SavedItem.of(it), sub = if (it.num > 0) "Ch ${it.num}" else null)) }
+                    out += Rail("live", "Channels · ${ch.size}", ch.take(60).map { Card(SavedItem.of(it), CardStyle.WIDE, live = true) })
                 }
                 if (mv.isNotEmpty()) {
-                    out.add(GridEntry.Header("Movies · ${mv.size}"))
-                    mv.take(60).forEach { out.add(GridEntry.Tile(SavedItem.of(it), sub = it.rating?.let { r -> "★ $r" })) }
+                    out += Rail("movies", "Movies · ${mv.size}", mv.take(60).map { Card(SavedItem.of(it), CardStyle.POSTER, caption = true) })
                 }
                 if (sh.isNotEmpty()) {
-                    out.add(GridEntry.Header("Shows · ${sh.size}"))
-                    sh.take(60).forEach { out.add(GridEntry.Tile(SavedItem.of(it), sub = it.rating?.let { r -> "★ $r" })) }
+                    out += Rail("shows", "Shows · ${sh.size}", sh.take(60).map { Card(SavedItem.of(it), CardStyle.POSTER, caption = true) })
                 }
                 out
             }
-            lastLiveResults = entries.mapNotNull { (it as? GridEntry.Tile)?.item }.filter { it.kind == Kind.LIVE }
-            adapter.submit(entries)
-            results.scrollToPosition(0)
-            val count = entries.count { it is GridEntry.Tile }
+            adapter.submit(rails)
+            list.scrollToPosition(0)
+            val total = counts.sum()
+            val more = counts.any { it > 60 }
             status.text = when {
-                count == 0 && problem != null -> "Couldn't search everything: $problem"
-                count == 0 -> "No matches for \"$query\"."
+                total == 0 && problem != null -> "Couldn't search everything: $problem"
+                total == 0 -> "No matches for \"$query\"."
                 problem != null -> "Some lists couldn't load: $problem"
-                else -> "Results for \"$query\" (up to 60 of each kind)"
+                more -> "Showing up to 60 of each. Add a word to narrow it down."
+                else -> "Results for \"$query\""
             }
-            if (focusResults && count > 0) results.focusRow(adapter.firstTilePosition())
+            if (focusResults && rails.isNotEmpty()) list.post { list.focusRail(0, 0) }
         }
     }
 
-    private fun open(item: SavedItem) {
-        when (item.kind) {
-            Kind.LIVE -> Playback.playChannels(host, lastLiveResults, lastLiveResults.indexOfFirst { it.key == item.key }.coerceAtLeast(0))
-            Kind.MOVIE -> MovieActivity.start(host, item)
-            Kind.SERIES -> SeriesActivity.start(host, item)
-            Kind.EPISODE -> Unit
+    override fun onCardClick(card: Card, rail: Rail?, index: Int) {
+        when (card.item.kind) {
+            Kind.LIVE -> Playback.playChannels(host, rail?.cards?.map { it.item } ?: listOf(card.item), index)
+            Kind.MOVIE -> MovieActivity.open(host, card.item)
+            Kind.SERIES -> SeriesActivity.open(host, card.item)
+            Kind.EPISODE -> Playback.resume(host, card.item)
         }
+    }
+
+    override fun onCardMenu(card: Card, rail: Rail?, index: Int) {
+        val added = Prefs.toggleFavorite(card.item)
+        host.toast(if (added) "Added ${card.item.title} to My List" else "Removed ${card.item.title} from My List")
     }
 }

@@ -16,6 +16,7 @@ object Prefs {
     private const val KEY_FAVORITES = "favorites"
     private const val KEY_RECENT_LIVE = "recent_live"
     private const val KEY_PROGRESS = "progress"
+    private const val KEY_WATCHED = "watched"
 
     private lateinit var sp: SharedPreferences
     private var favoritesCache: List<SavedItem>? = null
@@ -114,6 +115,7 @@ object Prefs {
         if (durMs <= 0) return
         val root = progressRoot()
         val nearEnd = posMs >= durMs * 0.95 || (durMs > 600_000 && durMs - posMs < 90_000)
+        if (nearEnd) markWatched(item.key)
         if (nearEnd || posMs < 20_000) {
             root.remove(item.key)
         } else {
@@ -154,8 +156,23 @@ object Prefs {
     }
 
     fun clearHistory() {
-        sp.edit().remove(KEY_PROGRESS).remove(KEY_RECENT_LIVE).apply()
+        sp.edit().remove(KEY_PROGRESS).remove(KEY_RECENT_LIVE).remove(KEY_WATCHED).apply()
     }
+
+    // ---- Watched movies and episodes ----
+
+    fun isWatched(key: String): Boolean = sp.getStringSet(KEY_WATCHED, null)?.contains(key) == true
+
+    fun markWatched(key: String) {
+        val set = HashSet(sp.getStringSet(KEY_WATCHED, null) ?: emptySet())
+        if (set.add(key)) {
+            // Keep the set from growing without bound.
+            val trimmed = if (set.size > 2000) set.toList().takeLast(1500).toHashSet() else set
+            sp.edit().putStringSet(KEY_WATCHED, trimmed).apply()
+        }
+    }
+
+    fun favoritesOf(kind: Kind): List<SavedItem> = favorites().filter { it.kind == kind }
 
     fun signOut() {
         account = null

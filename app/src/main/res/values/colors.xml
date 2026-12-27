@@ -1,12 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="bg">#0D1117</color>
-    <color name="panel">#151B23</color>
-    <color name="panel_2">#1E2631</color>
-    <color name="outline">#33404F</color>
-    <color name="accent">#F5A623</color>
-    <color name="accent_dark">#1A1205</color>
-    <color name="accent_sub">#5A3B00</color>
-    <color name="text">#F0F3F6</color>
-    <color name="text_dim">#9AA6B5</color>
+    <color name="bg">#07080B</color>
+    <color name="surface">#12141A</color>
+    <color name="surface_2">#1B1E26</color>
+    <color name="glass">#24FFFFFF</color>
+    <color name="glass_soft">#14FFFFFF</color>
+    <color name="white">#FFFFFF</color>
+    <color name="text">#F5F7FA</color>
+    <color name="text_2">#D2D7DF</color>
+    <color name="text_mid">#C3CAD4</color>
+    <color name="text_dim">#A7AFBC</color>
+    <color name="ink">#07080B</color>
+    <color name="ink_dim">#4A515C</color>
+    <color name="live">#C9303D</color>
+    <color name="star">#F2C94C</color>
+    <color name="outline">#7D8694</color>
+    <color name="input_line">#2A2F3A</color>
 </resources>

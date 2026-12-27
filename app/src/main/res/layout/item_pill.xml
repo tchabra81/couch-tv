@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="wrap_content"
+    android:layout_height="32dp"
+    android:layout_marginEnd="8dp"
+    android:background="@drawable/bg_pill"
+    android:clickable="true"
+    android:focusable="true"
+    android:fontFamily="@font/inter_semibold"
+    android:gravity="center"
+    android:paddingStart="14dp"
+    android:paddingEnd="14dp"
+    android:singleLine="true"
+    android:stateListAnimator="@animator/focus_lift_small"
+    android:textColor="@color/pill_text"
+    android:textSize="14sp" />

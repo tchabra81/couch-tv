@@ -31,7 +31,8 @@ data class Movie(
     val icon: String?,
     val categoryId: String,
     val ext: String,
-    val rating: String?
+    val rating: String?,
+    val added: Long = 0L
 )
 
 data class Show(
@@ -39,7 +40,12 @@ data class Show(
     val name: String,
     val cover: String?,
     val categoryId: String,
-    val rating: String?
+    val rating: String?,
+    val added: Long = 0L,
+    val plot: String? = null,
+    val genre: String? = null,
+    val year: String? = null,
+    val backdrop: String? = null
 )
 
 data class Episode(
@@ -76,7 +82,9 @@ data class SavedItem(
     val image: String?,
     val ext: String? = null,
     val parentId: String? = null,
-    val subtitle: String? = null
+    val subtitle: String? = null,
+    /** Short tag such as "S2 E4" for an episode. */
+    val label: String? = null
 ) {
     val key: String get() = "${kind.name}:$id"
 
@@ -88,6 +96,7 @@ data class SavedItem(
         put("ext", ext ?: "")
         put("parent", parentId ?: "")
         put("sub", subtitle ?: "")
+        put("label", label ?: "")
     }
 
     companion object {
@@ -99,7 +108,8 @@ data class SavedItem(
                 image = o.optString("image").ifBlank { null },
                 ext = o.optString("ext").ifBlank { null },
                 parentId = o.optString("parent").ifBlank { null },
-                subtitle = o.optString("sub").ifBlank { null }
+                subtitle = o.optString("sub").ifBlank { null },
+                label = o.optString("label").ifBlank { null }
             )
         } catch (e: Exception) {
             null
@@ -110,8 +120,9 @@ data class SavedItem(
             subtitle = if (c.num > 0) "Ch ${c.num}" else null
         )
 
-        fun of(m: Movie) = SavedItem(Kind.MOVIE, m.id.toString(), m.name, m.icon, ext = m.ext)
+        /** parentId carries the category, for "More like this". */
+        fun of(m: Movie) = SavedItem(Kind.MOVIE, m.id.toString(), m.name, m.icon, ext = m.ext, parentId = m.categoryId)
 
-        fun of(s: Show) = SavedItem(Kind.SERIES, s.id.toString(), s.name, s.cover)
+        fun of(s: Show) = SavedItem(Kind.SERIES, s.id.toString(), s.name, s.cover, parentId = s.categoryId)
     }
 }

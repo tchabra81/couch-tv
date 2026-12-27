@@ -234,7 +234,7 @@ object Xtream {
         val categories = parseCategories(download(ctx, acc, "vod_categories", "get_vod_categories", force))
         val items = ArrayList<Movie>()
         val streams = download(ctx, acc, "vod_streams", "get_vod_streams", force)
-        forEachObject(streams, setOf("name", "stream_id", "stream_icon", "category_id", "container_extension", "rating")) { m ->
+        forEachObject(streams, setOf("name", "stream_id", "stream_icon", "category_id", "container_extension", "rating", "added")) { m ->
             val id = m["stream_id"]?.toIntOrNull() ?: return@forEachObject
             items.add(
                 Movie(
@@ -243,7 +243,8 @@ object Xtream {
                     icon = m["stream_icon"].nullIfBlank()?.takeIf { it.startsWith("http") },
                     categoryId = m["category_id"].orEmpty(),
                     ext = m["container_extension"].nullIfBlank() ?: "mp4",
-                    rating = m["rating"].nullIfBlank()?.takeUnless { it == "0" || it == "0.0" }
+                    rating = m["rating"].nullIfBlank()?.takeUnless { it == "0" || it == "0.0" },
+                    added = m["added"]?.toLongOrNull() ?: 0L
                 )
             )
         }
@@ -254,7 +255,8 @@ object Xtream {
         val categories = parseCategories(download(ctx, acc, "series_categories", "get_series_categories", force))
         val items = ArrayList<Show>()
         val streams = download(ctx, acc, "series", "get_series", force)
-        forEachObject(streams, setOf("name", "series_id", "cover", "category_id", "rating")) { m ->
+        val wanted = setOf("name", "series_id", "cover", "category_id", "rating", "last_modified", "plot", "genre", "releaseDate", "backdrop_path")
+        forEachObject(streams, wanted) { m ->
             val id = m["series_id"]?.toIntOrNull() ?: return@forEachObject
             items.add(
                 Show(
@@ -262,7 +264,12 @@ object Xtream {
                     name = m["name"]?.trim().orEmpty().ifEmpty { "Show $id" },
                     cover = m["cover"].nullIfBlank()?.takeIf { it.startsWith("http") },
                     categoryId = m["category_id"].orEmpty(),
-                    rating = m["rating"].nullIfBlank()?.takeUnless { it == "0" || it == "0.0" }
+                    rating = m["rating"].nullIfBlank()?.takeUnless { it == "0" || it == "0.0" },
+                    added = m["last_modified"]?.toLongOrNull() ?: 0L,
+                    plot = m["plot"].nullIfBlank(),
+                    genre = m["genre"].nullIfBlank(),
+                    year = m["releaseDate"]?.take(4)?.takeIf { it.length == 4 },
+                    backdrop = m["backdrop_path"].nullIfBlank()?.takeIf { it.startsWith("http") }
                 )
             )
         }

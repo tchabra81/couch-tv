@@ -1,121 +1,126 @@
 package com.tchabra.couchtv.ui
 
 import android.view.View
+import android.widget.ImageView
 import android.widget.TextView
 import androidx.core.view.isInvisible
 import androidx.core.view.isVisible
 import androidx.lifecycle.lifecycleScope
-import androidx.recyclerview.widget.GridLayoutManager
-import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import coil.load
 import com.tchabra.couchtv.R
-import com.tchabra.couchtv.data.Category
+import com.tchabra.couchtv.data.Details
 import com.tchabra.couchtv.data.Kind
 import com.tchabra.couchtv.data.Library
+import com.tchabra.couchtv.data.Movie
 import com.tchabra.couchtv.data.Prefs
 import com.tchabra.couchtv.data.SavedItem
-import com.tchabra.couchtv.util.autoSpan
+import com.tchabra.couchtv.data.Show
 import com.tchabra.couchtv.util.friendlyError
 import com.tchabra.couchtv.util.toast
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
-/** Movies or Shows: categories on the left, a poster grid on the right. */
-class BrowseScreen(host: MainActivity, private val kind: Kind) : Screen(host) {
+/** Movies or Shows: rows by category under a header that describes the focused title. */
+class BrowseScreen(host: MainActivity, private val kind: Kind) : Screen(host), CardActions {
     override val root: View = host.layoutInflater.inflate(R.layout.screen_browse, host.contentFrame, false)
 
     private val state = StateView(root)
-    private val body: View = root.findViewById(R.id.browse_body)
-    private val categoryList: RecyclerView = root.findViewById(R.id.browse_categories)
-    private val grid: RecyclerView = root.findViewById(R.id.browse_grid)
-    private val header: TextView = root.findViewById(R.id.browse_header)
+    private val backdrop: ImageView = root.findViewById(R.id.browse_backdrop)
+    private val info: View = root.findViewById(R.id.browse_info)
+    private val title: TextView = root.findViewById(R.id.browse_title)
+    private val meta: TextView = root.findViewById(R.id.browse_meta)
+    private val desc: TextView = root.findViewById(R.id.browse_desc)
+    private val list: RecyclerView = root.findViewById(R.id.browse_rails)
+    private val adapter = RailAdapter(this, host.lifecycleScope)
 
-    private var categories: List<Category> = emptyList()
-    private var total = 0
-    private var itemsFor: ((String) -> List<GridEntry.Tile>)? = null
+    private val isMovies = kind == Kind.MOVIE
+    private val noun = if (isMovies) "movies" else "shows"
     private var loading = false
-    private var categoryJob: Job? = null
-    private val noun = if (kind == Kind.MOVIE) "movies" else "shows"
-
-    private val categoryAdapter = RowAdapter<Category>(
-        bind = { RowAdapter.Row(it.name) },
-        onClick = { c, i ->
-            showCategory(c, i)
-            grid.focusRow(0)
-        },
-        onFocus = { c, i -> scheduleCategory(c, i) },
-        onLeft = { host.focusNav() }
-    )
-
-    private val tileAdapter = TileAdapter(
-        onClick = { e, _ -> open(e.item) },
-        onMenu = { e, p -> toggleFavorite(e.item, p) },
-        onLeft = { p -> leftFromGrid(p) }
-    )
+    private var loaded = false
+    private var movies: Map<String, Movie> = emptyMap()
+    private var shows: Map<String, Show> = emptyMap()
+    private var categoryRails: List<Rail> = emptyList()
+    private var myListSignature = ""
+    private var shownKey: String? = null
+    private var detailJob: Job? = null
+    private var backdropUrl: String? = null
 
     init {
-        categoryList.layoutManager = LinearLayoutManager(host)
-        categoryList.adapter = categoryAdapter
-        categoryList.itemAnimator = null
-        val lm = GridLayoutManager(host, 4)
-        lm.spanSizeLookup = tileAdapter.spanLookup(lm)
-        grid.layoutManager = lm
-        grid.adapter = tileAdapter
-        grid.itemAnimator = null
-        grid.autoSpan(138)
+        list.layoutManager = TopSnapLayoutManager(host)
+        list.adapter = adapter
+        list.itemAnimator = null
+        list.setItemViewCacheSize(4)
+        info.isInvisible = true
     }
 
     override fun onShown() {
-        if (itemsFor == null && !loading) load(false)
-        grid.autoSpan(138)
+        if (!loaded && !loading) load(false) else refreshMyList()
     }
 
     override fun onResume() {
-        if (itemsFor != null) tileAdapter.notifyDataSetChanged()
+        if (loaded && host.isCurrent(this)) refreshMyList()
     }
 
     override fun focusContent(): Boolean {
         if (state.isShowingRetry) return state.retry.requestFocus()
-        if (itemsFor == null) return false
-        categoryList.focusRow(categoryAdapter.selectedIndex.coerceAtLeast(0))
+        if (adapter.rails.isEmpty()) return false
+        list.focusRail(0, 0)
         return true
     }
 
     private fun load(force: Boolean) {
         loading = true
-        body.isInvisible = true
-        state.loading("Loading $noun… (the first time can take a minute)")
+        list.isInvisible = true
+        state.loading("Loading $noun…")
         host.lifecycleScope.launch {
             try {
-                if (kind == Kind.MOVIE) {
+                val rails = if (isMovies) {
                     val s = Library.movies(host, force)
-                    categories = s.categories
-                    total = s.items.size
-                    itemsFor = { id ->
-                        s.itemsFor(id).map { m -> GridEntry.Tile(SavedItem.of(m), sub = m.rating?.let { "★ $it" }) }
+                    withContext(Dispatchers.Default) {
+                        movies = s.items.associateBy { it.id.toString() }
+                        val out = ArrayList<Rail>()
+                        val latest = s.items.sortedByDescending { it.added }.take(40)
+                        if (latest.isNotEmpty() && latest.first().added > 0) {
+                            out += Rail("new", "Recently added", latest.map { Card(SavedItem.of(it), CardStyle.POSTER) })
+                        }
+                        s.categories.forEach { c ->
+                            val items = s.itemsFor(c.id)
+                            if (items.isNotEmpty()) out += Rail("c:${c.id}", c.name, items.map { Card(SavedItem.of(it), CardStyle.POSTER) })
+                        }
+                        out
                     }
                 } else {
                     val s = Library.series(host, force)
-                    categories = s.categories
-                    total = s.items.size
-                    itemsFor = { id ->
-                        s.itemsFor(id).map { show -> GridEntry.Tile(SavedItem.of(show), sub = show.rating?.let { "★ $it" }) }
+                    withContext(Dispatchers.Default) {
+                        shows = s.items.associateBy { it.id.toString() }
+                        val out = ArrayList<Rail>()
+                        val latest = s.items.sortedByDescending { it.added }.take(40)
+                        if (latest.isNotEmpty() && latest.first().added > 0) {
+                            out += Rail("new", "Recently updated", latest.map { Card(SavedItem.of(it), CardStyle.POSTER) })
+                        }
+                        s.categories.forEach { c ->
+                            val items = s.itemsFor(c.id)
+                            if (items.isNotEmpty()) out += Rail("c:${c.id}", c.name, items.map { Card(SavedItem.of(it), CardStyle.POSTER) })
+                        }
+                        out
                     }
                 }
-                state.hide()
-                body.isVisible = true
-                if (total == 0 || categories.isEmpty()) {
+                categoryRails = rails
+                loaded = true
+                if (rails.isEmpty()) {
                     state.message("There are no $noun on this account.")
                     return@launch
                 }
-                categoryAdapter.submit(categories)
-                val first = if (categories.size > 1) 1 else 0
-                showCategory(categories[first], first)
-                if (host.isCurrent(this@BrowseScreen) && (host.navHasFocus() || host.currentFocus == null)) {
-                    categoryList.focusRow(first)
-                }
+                state.hide()
+                list.isVisible = true
+                submit(keepFocus = false)
+                rails.firstOrNull()?.cards?.firstOrNull()?.let { describe(it.item, immediate = true) }
+                if (host.isCurrent(this@BrowseScreen) && !host.tabsHaveFocus() && root.findFocus() == null) focusContent()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -126,40 +131,89 @@ class BrowseScreen(host: MainActivity, private val kind: Kind) : Screen(host) {
         }
     }
 
-    private fun scheduleCategory(c: Category, index: Int) {
-        if (index == categoryAdapter.selectedIndex) return
-        categoryJob?.cancel()
-        categoryJob = host.lifecycleScope.launch {
-            delay(250)
-            showCategory(c, index)
+    private fun myListRail(): Rail? {
+        val mine = Prefs.favoritesOf(kind)
+        if (mine.isEmpty()) return null
+        return Rail("mine", "My List", mine.map { Card(it, CardStyle.POSTER) })
+    }
+
+    private fun submit(keepFocus: Boolean) {
+        val mine = myListRail()
+        myListSignature = mine?.cards?.joinToString(",") { it.item.key }.orEmpty()
+        val spot = if (keepFocus) adapter.focusedSpot(list) else null
+        val all = listOfNotNull(mine) + categoryRails
+        adapter.submit(all)
+        if (spot != null) list.post { adapter.restoreFocus(list, spot, fallbackRow = 0) }
+    }
+
+    private fun refreshMyList() {
+        val now = Prefs.favoritesOf(kind).joinToString(",") { it.key }
+        if (now != myListSignature) submit(keepFocus = true)
+    }
+
+    // ---- the header ----
+
+    private fun describe(item: SavedItem, immediate: Boolean = false) {
+        if (item.key == shownKey) return
+        shownKey = item.key
+        info.isVisible = true
+        title.text = item.title
+        detailJob?.cancel()
+        if (isMovies) {
+            val m = movies[item.id]
+            val cached = Details.cachedMovie(item.id)
+            if (cached != null) {
+                showMovieDetails(item, cached)
+                return
+            }
+            meta.text = m?.rating?.let { "★ $it" } ?: ""
+            desc.text = ""
+            setBackdrop(null)
+            detailJob = host.lifecycleScope.launch {
+                if (!immediate) delay(450)
+                val d = Details.movieOrNull(item.id) ?: return@launch
+                if (shownKey == item.key) showMovieDetails(item, d)
+            }
+        } else {
+            val s = shows[item.id]
+            meta.text = listOfNotNull(s?.year, s?.genre, s?.rating?.let { "★ $it" }).joinToString("  ·  ")
+            desc.text = s?.plot.orEmpty()
+            setBackdrop(s?.backdrop ?: s?.cover ?: item.image)
         }
     }
 
-    private fun showCategory(c: Category, index: Int) {
-        categoryJob?.cancel()
-        val build = itemsFor ?: return
-        val tiles = build(c.id)
-        categoryAdapter.select(index)
-        header.text = "${c.name} · ${tiles.size} $noun"
-        tileAdapter.submit(tiles)
-        grid.scrollToPosition(0)
+    private fun showMovieDetails(item: SavedItem, d: com.tchabra.couchtv.data.Xtream.MovieDetails) {
+        meta.text = listOfNotNull(d.year, d.genre, d.rating?.let { "★ $it" }).joinToString("  ·  ")
+        desc.text = d.plot.orEmpty()
+        setBackdrop(d.backdrop ?: d.image ?: item.image)
     }
 
-    private fun leftFromGrid(position: Int): Boolean {
-        val lm = grid.layoutManager as? GridLayoutManager ?: return false
-        val column = lm.spanSizeLookup.getSpanIndex(position, lm.spanCount)
-        if (column != 0) return false
-        categoryList.focusRow(categoryAdapter.selectedIndex.coerceAtLeast(0))
-        return true
+    private fun setBackdrop(url: String?) {
+        if (url == backdropUrl) return
+        backdropUrl = url
+        if (url == null) {
+            backdrop.animate().alpha(0f).setDuration(150).start()
+        } else {
+            backdrop.load(url) {
+                crossfade(true)
+                listener(onSuccess = { _, _ -> backdrop.animate().alpha(0.9f).setDuration(200).start() })
+            }
+        }
     }
 
-    private fun open(item: SavedItem) {
-        if (item.kind == Kind.MOVIE) MovieActivity.start(host, item) else SeriesActivity.start(host, item)
+    // ---- cards ----
+
+    override fun onCardFocus(card: Card, rail: Rail?, index: Int) {
+        describe(card.item)
     }
 
-    private fun toggleFavorite(item: SavedItem, position: Int) {
-        val added = Prefs.toggleFavorite(item)
-        tileAdapter.refresh(position)
-        host.toast(if (added) "Added to Favorites" else "Removed from Favorites")
+    override fun onCardClick(card: Card, rail: Rail?, index: Int) {
+        if (isMovies) MovieActivity.open(host, card.item) else SeriesActivity.open(host, card.item)
+    }
+
+    override fun onCardMenu(card: Card, rail: Rail?, index: Int) {
+        val added = Prefs.toggleFavorite(card.item)
+        host.toast(if (added) "Added ${card.item.title} to My List" else "Removed ${card.item.title} from My List")
+        submit(keepFocus = true)
     }
 }

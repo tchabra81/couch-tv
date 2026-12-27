@@ -1,52 +1,80 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
-    android:layout_height="match_parent">
+    android:layout_height="match_parent"
+    android:clipChildren="false">
+
+    <ImageView
+        android:id="@+id/browse_backdrop"
+        android:layout_width="560dp"
+        android:layout_height="315dp"
+        android:layout_gravity="top|end"
+        android:alpha="0.9"
+        android:importantForAccessibility="no"
+        android:scaleType="centerCrop" />
+
+    <View
+        android:layout_width="560dp"
+        android:layout_height="320dp"
+        android:layout_gravity="top|end"
+        android:background="@drawable/scrim_left" />
+
+    <View
+        android:layout_width="560dp"
+        android:layout_height="160dp"
+        android:layout_gravity="top|end"
+        android:layout_marginTop="160dp"
+        android:background="@drawable/scrim_bottom" />
 
     <LinearLayout
-        android:id="@+id/browse_body"
+        android:id="@+id/browse_info"
+        android:layout_width="460dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="40dp"
+        android:layout_marginTop="82dp"
+        android:orientation="vertical">
+
+        <TextView
+            android:id="@+id/browse_title"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:fontFamily="@font/inter_extrabold"
+            android:letterSpacing="-0.02"
+            android:maxLines="1"
+            android:textColor="@color/text"
+            android:textSize="32sp" />
+
+        <TextView
+            android:id="@+id/browse_meta"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:singleLine="true"
+            android:textColor="@color/text_mid"
+            android:textSize="13sp" />
+
+        <TextView
+            android:id="@+id/browse_desc"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:ellipsize="end"
+            android:lineSpacingExtra="3dp"
+            android:maxLines="2"
+            android:textColor="@color/text_2"
+            android:textSize="14sp" />
+    </LinearLayout>
+
+    <androidx.recyclerview.widget.RecyclerView
+        android:id="@+id/browse_rails"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:orientation="horizontal">
-
-        <LinearLayout
-            android:layout_width="172dp"
-            android:layout_height="match_parent"
-            android:orientation="vertical">
-
-            <TextView
-                style="@style/Header"
-                android:text="Categories" />
-
-            <androidx.recyclerview.widget.RecyclerView
-                android:id="@+id/browse_categories"
-                android:layout_width="match_parent"
-                android:layout_height="0dp"
-                android:layout_weight="1"
-                android:clipToPadding="false"
-                android:paddingBottom="40dp" />
-        </LinearLayout>
-
-        <LinearLayout
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_marginStart="12dp"
-            android:layout_weight="1"
-            android:orientation="vertical">
-
-            <TextView
-                android:id="@+id/browse_header"
-                style="@style/Header" />
-
-            <androidx.recyclerview.widget.RecyclerView
-                android:id="@+id/browse_grid"
-                android:layout_width="match_parent"
-                android:layout_height="0dp"
-                android:layout_weight="1"
-                android:clipToPadding="false"
-                android:paddingBottom="40dp" />
-        </LinearLayout>
-    </LinearLayout>
+        android:layout_marginTop="222dp"
+        android:clipChildren="false"
+        android:clipToPadding="false"
+        android:overScrollMode="never"
+        android:paddingBottom="300dp" />
 
     <include layout="@layout/view_state" />
 </FrameLayout>

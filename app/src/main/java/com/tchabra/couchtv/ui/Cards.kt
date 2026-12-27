@@ -1,0 +1,361 @@
+package com.tchabra.couchtv.ui
+
+import android.content.Context
+import android.graphics.Rect
+import android.graphics.Typeface
+import android.view.KeyEvent
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import android.widget.ImageView
+import android.widget.ProgressBar
+import android.widget.TextView
+import androidx.core.content.res.ResourcesCompat
+import androidx.core.view.isVisible
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+import coil.dispose
+import coil.load
+import com.tchabra.couchtv.R
+import com.tchabra.couchtv.data.Guide
+import com.tchabra.couchtv.data.Kind
+import com.tchabra.couchtv.data.SavedItem
+import com.tchabra.couchtv.util.dp
+import com.tchabra.couchtv.util.formatClock
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+
+enum class CardStyle { WIDE, POSTER, POSTER_SMALL, EPISODE }
+
+/** One tile in a row: a channel, movie, show, episode or something to resume. */
+data class Card(
+    val item: SavedItem,
+    val style: CardStyle,
+    val title: String = item.title,
+    val sub: String? = null,
+    val image: String? = item.image,
+    val progress: Int = -1,
+    val live: Boolean = false,
+    val badge: String? = null,
+    val watched: Boolean = false,
+    val caption: Boolean = false
+)
+
+data class Rail(val id: String, val title: String, val cards: List<Card>)
+
+interface CardActions {
+    fun onCardClick(card: Card, rail: Rail?, index: Int)
+    fun onCardMenu(card: Card, rail: Rail?, index: Int) {}
+    fun onCardFocus(card: Card, rail: Rail?, index: Int) {}
+}
+
+object Fonts {
+    private var bold: Typeface? = null
+    private var medium: Typeface? = null
+
+    fun bold(ctx: Context): Typeface? = bold ?: ResourcesCompat.getFont(ctx, R.font.inter_bold).also { bold = it }
+    fun medium(ctx: Context): Typeface? = medium ?: ResourcesCompat.getFont(ctx, R.font.inter_medium).also { medium = it }
+}
+
+/** Two- or three-letter stand-in for a missing channel logo. */
+fun initials(name: String): String {
+    val words = name.replace(Regex("[^A-Za-z0-9 ]"), " ").split(" ").filter { it.isNotBlank() }
+    return when {
+        words.isEmpty() -> "TV"
+        words.size == 1 -> words[0].take(3).uppercase()
+        else -> words.take(2).joinToString("") { it.take(1) }.uppercase()
+    }
+}
+
+/** Live card text from the guide, when it's known. */
+fun liveCaption(card: Card): Pair<String, String?> {
+    val id = card.item.id.toIntOrNull() ?: return card.item.title to card.sub
+    val list = Guide.cached(id) ?: return card.item.title to (card.sub ?: card.item.subtitle)
+    val now = Guide.current(list) ?: return card.item.title to (card.sub ?: card.item.subtitle)
+    return now.title to "${card.item.title} · until ${formatClock(now.end)}"
+}
+
+class CardAdapter(
+    private val actions: CardActions,
+    private val scope: CoroutineScope?
+) : RecyclerView.Adapter<CardAdapter.Holder>() {
+
+    var rail: Rail? = null
+        private set
+    var cards: List<Card> = emptyList()
+        private set
+
+    fun submit(rail: Rail?, list: List<Card>) {
+        this.rail = rail
+        cards = list
+        notifyDataSetChanged()
+    }
+
+    class Holder(view: View) : RecyclerView.ViewHolder(view) {
+        val card: View = view.findViewById(R.id.card)
+        val image: ImageView = view.findViewById(R.id.card_image)
+        val logoText: TextView? = view.findViewById(R.id.card_logo_text)
+        val title: TextView? = view.findViewById(R.id.card_title)
+        val sub: TextView? = view.findViewById(R.id.card_sub)
+        val liveBadge: View? = view.findViewById(R.id.card_live)
+        val badge: TextView? = view.findViewById(R.id.card_badge)
+        val check: View? = view.findViewById(R.id.card_check)
+        val progress: ProgressBar? = view.findViewById(R.id.card_progress)
+
+        init {
+            card.clipToOutline = true
+        }
+    }
+
+    override fun getItemCount(): Int = cards.size
+
+    override fun getItemViewType(position: Int): Int = cards[position].style.ordinal
+
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
+        val style = CardStyle.values()[viewType]
+        val layout = when (style) {
+            CardStyle.WIDE -> R.layout.item_card_wide
+            CardStyle.POSTER, CardStyle.POSTER_SMALL -> R.layout.item_card_poster
+            CardStyle.EPISODE -> R.layout.item_card_episode
+        }
+        val view = LayoutInflater.from(parent.context).inflate(layout, parent, false)
+        val holder = Holder(view)
+        if (style == CardStyle.POSTER_SMALL) {
+            val ctx = parent.context
+            holder.card.layoutParams = holder.card.layoutParams.apply {
+                width = ctx.dp(96)
+                height = ctx.dp(144)
+            }
+            holder.title?.layoutParams = holder.title?.layoutParams?.apply { width = ctx.dp(96) }
+        }
+        return holder
+    }
+
+    override fun onBindViewHolder(h: Holder, position: Int) {
+        val c = cards[position]
+        val ctx = h.itemView.context
+        val isChannel = c.item.kind == Kind.LIVE
+
+        // Picture: a poster/still fills the card; a channel logo sits centred on a dark tile.
+        h.image.scaleType = if (isChannel) ImageView.ScaleType.FIT_CENTER else ImageView.ScaleType.CENTER_CROP
+        if (isChannel) {
+            h.image.setPadding(ctx.dp(36), ctx.dp(18), ctx.dp(36), ctx.dp(40))
+            h.card.setBackgroundResource(R.drawable.bg_logo_tile)
+        } else {
+            h.image.setPadding(0, 0, 0, 0)
+            h.card.setBackgroundResource(R.drawable.bg_card)
+        }
+        val fallback = if (isChannel) initials(c.item.title) else c.title
+        val url = c.image
+        if (url != null) {
+            h.logoText?.isVisible = false
+            h.image.load(url) {
+                crossfade(true)
+                listener(onError = { _, _ ->
+                    h.logoText?.text = fallback
+                    h.logoText?.isVisible = true
+                })
+            }
+        } else {
+            h.image.dispose()
+            h.image.setImageDrawable(null)
+            h.logoText?.text = fallback
+            h.logoText?.isVisible = true
+        }
+
+        // Words.
+        var title = c.title
+        var sub = c.sub
+        if (c.live) {
+            val caption = liveCaption(c)
+            title = caption.first
+            sub = caption.second
+            val id = c.item.id.toIntOrNull()
+            if (id != null && Guide.cached(id) == null && scope != null) {
+                scope.launch {
+                    Guide.get(id)
+                    val p = h.bindingAdapterPosition
+                    if (p != RecyclerView.NO_POSITION && cards.getOrNull(p)?.item?.key == c.item.key) notifyItemChanged(p)
+                }
+            }
+        }
+        h.title?.text = title
+        h.sub?.text = sub
+        h.sub?.isVisible = !sub.isNullOrBlank()
+        if (c.style == CardStyle.POSTER || c.style == CardStyle.POSTER_SMALL) {
+            h.title?.isVisible = c.caption
+        }
+
+        h.liveBadge?.isVisible = c.live
+        h.badge?.text = c.badge
+        h.badge?.isVisible = !c.badge.isNullOrBlank()
+        h.check?.isVisible = c.watched
+        val showProgress = c.progress >= 0 || c.live
+        h.progress?.isVisible = showProgress
+        if (c.live) {
+            val id = c.item.id.toIntOrNull()
+            val now = id?.let { Guide.cached(it) }?.let { Guide.current(it) }
+            h.progress?.max = 1000
+            h.progress?.progress = now?.let { Guide.progress(it) } ?: 0
+            h.progress?.isVisible = now != null
+        } else if (c.progress >= 0) {
+            h.progress?.max = 100
+            h.progress?.progress = c.progress
+        }
+        h.image.alpha = if (c.watched) 0.6f else 1f
+
+        h.card.contentDescription = listOfNotNull(c.item.title, sub).joinToString(", ")
+        h.card.setOnClickListener {
+            val p = h.bindingAdapterPosition
+            cards.getOrNull(p)?.let { actions.onCardClick(it, rail, p) }
+        }
+        h.card.setOnLongClickListener {
+            val p = h.bindingAdapterPosition
+            val card = cards.getOrNull(p) ?: return@setOnLongClickListener false
+            actions.onCardMenu(card, rail, p)
+            true
+        }
+        h.card.setOnKeyListener { _, keyCode, event ->
+            if (keyCode == KeyEvent.KEYCODE_MENU) {
+                if (event.action == KeyEvent.ACTION_UP) {
+                    val p = h.bindingAdapterPosition
+                    cards.getOrNull(p)?.let { actions.onCardMenu(it, rail, p) }
+                }
+                true
+            } else {
+                false
+            }
+        }
+        h.card.setOnFocusChangeListener { _, hasFocus ->
+            if (hasFocus) {
+                val p = h.bindingAdapterPosition
+                cards.getOrNull(p)?.let { actions.onCardFocus(it, rail, p) }
+            }
+        }
+    }
+}
+
+/** A vertical list of rows of cards (Movies, Shows, My List, Search). */
+class RailAdapter(
+    private val actions: CardActions,
+    private val scope: CoroutineScope
+) : RecyclerView.Adapter<RailAdapter.Holder>() {
+
+    private val pool = RecyclerView.RecycledViewPool()
+
+    var rails: List<Rail> = emptyList()
+        private set
+
+    fun submit(list: List<Rail>) {
+        rails = list
+        notifyDataSetChanged()
+    }
+
+    inner class Holder(view: View) : RecyclerView.ViewHolder(view) {
+        val title: TextView = view.findViewById(R.id.rail_title)
+        val list: RecyclerView = view.findViewById(R.id.rail_list)
+        val adapter = CardAdapter(actions, scope)
+        var boundId: String? = null
+
+        init {
+            list.layoutManager = LinearLayoutManager(view.context, LinearLayoutManager.HORIZONTAL, false)
+            list.setRecycledViewPool(pool)
+            list.itemAnimator = null
+            list.adapter = adapter
+        }
+    }
+
+    override fun getItemCount(): Int = rails.size
+
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder =
+        Holder(LayoutInflater.from(parent.context).inflate(R.layout.item_rail, parent, false))
+
+    override fun onBindViewHolder(holder: Holder, position: Int) {
+        val rail = rails[position]
+        holder.title.text = rail.title
+        holder.adapter.submit(rail, rail.cards)
+        if (holder.boundId != rail.id) holder.list.scrollToPosition(0)
+        holder.boundId = rail.id
+    }
+
+    /** Where the remote is in this list of rows, as (row id, card index). */
+    fun focusedSpot(list: RecyclerView): Pair<String, Int>? {
+        val focused = list.findFocus() ?: return null
+        val railHolder = list.findContainingViewHolder(focused) as? Holder ?: return null
+        val id = railHolder.boundId ?: return null
+        val card = railHolder.list.findContainingViewHolder(focused)?.bindingAdapterPosition ?: 0
+        return id to card.coerceAtLeast(0)
+    }
+
+    /** Puts the remote back on a row by id (or the nearest row) after the rows change. */
+    fun restoreFocus(list: RecyclerView, spot: Pair<String, Int>, fallbackRow: Int = 0) {
+        if (rails.isEmpty()) return
+        val row = rails.indexOfFirst { it.id == spot.first }.takeIf { it >= 0 } ?: fallbackRow.coerceIn(0, rails.size - 1)
+        list.focusRail(row, spot.second)
+    }
+}
+
+/** Focus a card in one row of a [RailAdapter] list. */
+fun RecyclerView.focusRail(row: Int, card: Int) {
+    val holder = findViewHolderForAdapterPosition(row) as? RailAdapter.Holder
+    if (holder != null) {
+        holder.list.focusCard(card)
+        return
+    }
+    scrollToPosition(row)
+    post {
+        (findViewHolderForAdapterPosition(row) as? RailAdapter.Holder)?.list?.focusCard(card) ?: requestFocus()
+    }
+}
+
+/** Builds one row of cards into a plain container (used on Home, which isn't a list). */
+fun inflateRail(parent: ViewGroup, rail: Rail, actions: CardActions, scope: CoroutineScope): RecyclerView {
+    val view = LayoutInflater.from(parent.context).inflate(R.layout.item_rail, parent, false)
+    view.findViewById<TextView>(R.id.rail_title).text = rail.title
+    val list = view.findViewById<RecyclerView>(R.id.rail_list)
+    list.layoutManager = LinearLayoutManager(parent.context, LinearLayoutManager.HORIZONTAL, false)
+    list.itemAnimator = null
+    val adapter = CardAdapter(actions, scope)
+    list.adapter = adapter
+    adapter.submit(rail, rail.cards)
+    view.tag = rail.id
+    parent.addView(view)
+    return list
+}
+
+/** Keeps the row the remote is on at the top of the list, like streaming apps do. */
+class TopSnapLayoutManager(context: Context) : LinearLayoutManager(context) {
+    override fun requestChildRectangleOnScreen(
+        parent: RecyclerView,
+        child: View,
+        rect: Rect,
+        immediate: Boolean,
+        focusedChildVisible: Boolean
+    ): Boolean {
+        val dy = child.top - parent.paddingTop
+        if (dy == 0) return false
+        if (immediate) parent.scrollBy(0, dy) else parent.smoothScrollBy(0, dy)
+        return true
+    }
+}
+
+/** Focus a card inside a horizontal row once it's laid out. */
+fun RecyclerView.focusCard(position: Int) {
+    val count = adapter?.itemCount ?: 0
+    if (count == 0) {
+        requestFocus()
+        return
+    }
+    val p = position.coerceIn(0, count - 1)
+    val holder = findViewHolderForAdapterPosition(p)
+    val target = holder?.itemView?.findViewById<View>(R.id.card) ?: holder?.itemView
+    if (target != null) {
+        target.requestFocus()
+    } else {
+        scrollToPosition(p)
+        post {
+            val h = findViewHolderForAdapterPosition(p)
+            (h?.itemView?.findViewById<View>(R.id.card) ?: h?.itemView)?.requestFocus() ?: requestFocus()
+        }
+    }
+}

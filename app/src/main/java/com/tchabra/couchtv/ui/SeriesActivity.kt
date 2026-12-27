@@ -3,9 +3,12 @@ package com.tchabra.couchtv.ui
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.view.LayoutInflater
 import android.view.View
+import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.TextView
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.isInvisible
 import androidx.core.view.isVisible
@@ -14,70 +17,54 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import coil.load
 import com.tchabra.couchtv.R
+import com.tchabra.couchtv.data.Details
 import com.tchabra.couchtv.data.Episode
 import com.tchabra.couchtv.data.Kind
 import com.tchabra.couchtv.data.Prefs
 import com.tchabra.couchtv.data.SavedItem
 import com.tchabra.couchtv.data.Xtream
-import com.tchabra.couchtv.util.formatDuration
 import com.tchabra.couchtv.util.friendlyError
+import com.tchabra.couchtv.util.minutesLeft
 import com.tchabra.couchtv.util.toast
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
-class SeriesActivity : AppCompatActivity() {
+class SeriesActivity : AppCompatActivity(), CardActions {
+
     companion object {
         private const val EXTRA_ITEM = "item"
 
-        fun start(ctx: Context, item: SavedItem) {
+        fun open(ctx: Context, item: SavedItem) {
             ctx.startActivity(Intent(ctx, SeriesActivity::class.java).putExtra(EXTRA_ITEM, item.toJson().toString()))
+        }
+
+        private val PREFIX = Regex("^.*?\\b[Ss]\\d{1,3}\\s*[Ee]\\d{1,4}\\b\\s*[-–:.]?\\s*")
+
+        /** Providers often name episodes "Show - S01E02 - Title"; keep just the title. */
+        fun cleanTitle(e: Episode): String {
+            val stripped = e.title.replace(PREFIX, "").trim()
+            return stripped.ifBlank { "Episode ${e.number}" }
         }
     }
 
     private lateinit var item: SavedItem
     private lateinit var state: StateView
     private lateinit var body: View
+    private lateinit var playButton: TextView
+    private lateinit var listButton: ImageView
     private lateinit var seasonList: RecyclerView
     private lateinit var episodeList: RecyclerView
-    private lateinit var episodeHeader: TextView
-    private lateinit var episodePlot: TextView
-    private lateinit var favButton: TextView
 
-    private var episodesBySeason: Map<Int, List<Episode>> = emptyMap()
-    private var cover: String? = null
-
-    private val seasonAdapter = RowAdapter<Int>(
-        bind = { s ->
-            val count = episodesBySeason[s]?.size ?: 0
-            RowAdapter.Row(if (s > 0) "Season $s" else "Episodes", sub = "$count episodes")
-        },
-        onClick = { s, i ->
-            showSeason(s, i)
-            episodeList.focusRow(firstUnwatched())
-        },
-        onFocus = { s, i -> if (i != seasonAdapterSelected()) showSeason(s, i) }
-    )
-
-    private val episodeAdapter = RowAdapter<Episode>(
-        bind = { e ->
-            val progress = Prefs.progressOf("EPISODE:${e.id}")
-            val sub = when {
-                progress != null -> "Resume from ${formatDuration(progress.first)} of ${formatDuration(progress.second)}"
-                e.durationSecs > 0 -> "${e.durationSecs / 60} min"
-                else -> null
-            }
-            RowAdapter.Row(title = e.title, num = if (e.number > 0) "E${e.number}" else null, sub = sub)
-        },
-        onClick = { _, i -> playFrom(i) },
-        onFocus = { e, _ -> episodePlot.text = e.plot ?: "No description." },
-        onLeft = {
-            seasonList.focusRow(seasonAdapterSelected().coerceAtLeast(0))
-            true
-        }
-    )
-
-    private fun seasonAdapterSelected(): Int = seasonAdapter.selectedIndex
+    private var details: Xtream.SeriesDetails? = null
+    private var seasons: List<Int> = emptyList()
+    private var selectedSeason = 0
+    private var episodes: List<Episode> = emptyList()
+    private var seasonJob: Job? = null
+    private val seasonAdapter = SeasonAdapter()
+    private val episodeAdapter = CardAdapter(this, null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -88,79 +75,85 @@ class SeriesActivity : AppCompatActivity() {
             return
         }
         item = parsed
-        cover = item.image
         setContentView(R.layout.activity_series)
-        val root = findViewById<View>(android.R.id.content)
-        state = StateView(root)
+        state = StateView(findViewById(android.R.id.content))
         body = findViewById(R.id.series_body)
+        playButton = findViewById(R.id.series_play)
+        listButton = findViewById(R.id.series_list)
         seasonList = findViewById(R.id.series_seasons)
         episodeList = findViewById(R.id.series_episodes)
-        episodeHeader = findViewById(R.id.series_ep_header)
-        episodePlot = findViewById(R.id.series_ep_plot)
-        favButton = findViewById(R.id.series_fav)
 
-        seasonList.layoutManager = LinearLayoutManager(this)
+        seasonList.layoutManager = LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
         seasonList.adapter = seasonAdapter
         seasonList.itemAnimator = null
-        episodeList.layoutManager = LinearLayoutManager(this)
+        episodeList.layoutManager = LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
         episodeList.adapter = episodeAdapter
         episodeList.itemAnimator = null
 
         findViewById<TextView>(R.id.series_title).text = item.title
-        item.image?.let { findViewById<ImageView>(R.id.series_cover).load(it) { crossfade(true) } }
-        favButton.setOnClickListener {
+        findViewById<TextView>(R.id.series_meta).text = ""
+        findViewById<TextView>(R.id.series_plot).text = ""
+        item.image?.let { findViewById<ImageView>(R.id.series_backdrop).load(it) { crossfade(true) } }
+
+        playButton.setOnClickListener { playNext() }
+        listButton.setOnClickListener {
             val added = Prefs.toggleFavorite(item)
-            toast(if (added) "Added to Favorites" else "Removed from Favorites")
-            renderFav()
+            toast(if (added) "Added to My List" else "Removed from My List")
+            renderListButton()
         }
-        renderFav()
+        renderListButton()
         load()
     }
 
     override fun onResume() {
         super.onResume()
-        if (::favButton.isInitialized) {
-            episodeAdapter.notifyDataSetChanged()
-            renderFav()
+        if (::playButton.isInitialized && details != null) {
+            renderEpisodes()
+            renderPlayButton()
         }
     }
 
-    private fun renderFav() {
-        favButton.text = if (Prefs.isFavorite(item.key)) "★ In Favorites" else "☆ Add to Favorites"
+    private fun renderListButton() {
+        val inList = Prefs.isFavorite(item.key)
+        listButton.setImageResource(if (inList) R.drawable.ic_check else R.drawable.ic_plus)
+        listButton.contentDescription = if (inList) "In My List" else getString(R.string.add_to_my_list)
     }
 
     private fun load() {
-        val acc = Prefs.account ?: return
         body.isInvisible = true
         state.loading("Loading episodes…")
         lifecycleScope.launch {
             try {
-                val d = Xtream.seriesDetails(acc, item.id)
+                val d = Details.series(item.id)
+                details = d
                 state.hide()
                 body.isVisible = true
                 if (d.name.isNotBlank()) findViewById<TextView>(R.id.series_title).text = d.name
-                d.cover?.let {
-                    cover = it
-                    findViewById<ImageView>(R.id.series_cover).load(it) { crossfade(true) }
+                (d.backdrop ?: d.cover)?.let { findViewById<ImageView>(R.id.series_backdrop).load(it) { crossfade(true) } }
+                val count = d.seasons.size
+                val seasonText = when {
+                    count == 0 -> null
+                    count == 1 -> "1 Season"
+                    else -> "$count Seasons"
                 }
-                d.backdrop?.let { findViewById<ImageView>(R.id.series_backdrop).load(it) { crossfade(true) } }
                 findViewById<TextView>(R.id.series_meta).text =
-                    listOfNotNull(d.year, d.genre, d.rating?.let { "★ $it" }, "${d.seasons.size} seasons")
-                        .joinToString("  ·  ")
+                    listOfNotNull(d.year, d.genre, seasonText, d.rating?.let { "★ $it" }).joinToString("  ·  ")
                 findViewById<TextView>(R.id.series_plot).text = d.plot.orEmpty()
-                episodesBySeason = d.episodes
-                if (d.seasons.isEmpty()) {
-                    episodeHeader.text = "No episodes"
-                    episodePlot.text = "The provider hasn't listed any episodes for this show."
-                    favButton.requestFocus()
+                seasons = d.seasons
+                if (seasons.isEmpty()) {
+                    playButton.isVisible = false
+                    findViewById<TextView>(R.id.series_plot).text =
+                        listOfNotNull(d.plot, "The provider hasn't listed any episodes for this show yet.").joinToString("\n\n")
+                    listButton.requestFocus()
                     return@launch
                 }
-                seasonAdapter.submit(d.seasons)
-                val resumeSeason = d.seasons.indexOfFirst { s ->
-                    d.episodes[s].orEmpty().any { Prefs.progressOf("EPISODE:${it.id}") != null }
-                }.takeIf { it >= 0 } ?: 0
-                showSeason(d.seasons[resumeSeason], resumeSeason)
-                episodeList.focusRow(firstUnwatched())
+                seasonAdapter.notifyDataSetChanged()
+                val target = resumeTarget()
+                val startSeason = target?.let { t -> seasons.indexOf(t.first.season) }?.takeIf { it >= 0 } ?: 0
+                showSeason(startSeason)
+                target?.let { episodeList.scrollToPosition(it.second) }
+                renderPlayButton()
+                playButton.requestFocus()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -169,39 +162,124 @@ class SeriesActivity : AppCompatActivity() {
         }
     }
 
-    private fun showSeason(season: Int, index: Int) {
-        seasonAdapter.select(index)
-        val episodes = episodesBySeason[season].orEmpty()
-        episodeHeader.text = if (season > 0) "Season $season · ${episodes.size} episodes" else "${episodes.size} episodes"
-        episodeAdapter.submit(episodes)
+    private fun seasonItems(season: Int): List<SavedItem> {
+        val d = details ?: return emptyList()
+        val name = findViewById<TextView>(R.id.series_title).text.toString()
+        return d.episodes[season].orEmpty().map { Playback.episodeItem(it, item.id, name, d.cover ?: item.image) }
+    }
+
+    private fun showSeason(index: Int) {
+        seasonJob?.cancel()
+        val previous = selectedSeason
+        selectedSeason = index.coerceIn(0, seasons.size - 1)
+        seasonAdapter.notifyItemChanged(previous)
+        seasonAdapter.notifyItemChanged(selectedSeason)
+        episodes = details?.episodes?.get(seasons[selectedSeason]).orEmpty()
+        renderEpisodes()
         episodeList.scrollToPosition(0)
-        episodePlot.text = episodes.firstOrNull()?.plot ?: ""
     }
 
-    private fun firstUnwatched(): Int {
-        val list = episodeAdapter.items
-        val resumeAt = list.indexOfFirst { Prefs.progressOf("EPISODE:${it.id}") != null }
-        return if (resumeAt >= 0) resumeAt else 0
-    }
-
-    private fun playFrom(index: Int) {
-        val episodes = episodeAdapter.items
-        val showName = findViewById<TextView>(R.id.series_title).text.toString()
-        val items = episodes.mapNotNull { e ->
-            val saved = SavedItem(
-                kind = Kind.EPISODE,
-                id = e.id,
-                title = e.title,
-                image = e.image ?: cover,
-                ext = e.ext,
-                parentId = item.id,
-                subtitle = showName
+    private fun renderEpisodes() {
+        val items = seasonItems(seasons.getOrNull(selectedSeason) ?: return)
+        val cards = episodes.mapIndexed { i, e ->
+            val saved = items[i]
+            val p = Prefs.progressOf(saved.key)
+            val minutes = (e.durationSecs / 60).takeIf { it > 0 }?.let { "$it min" }
+            Card(
+                saved, CardStyle.EPISODE,
+                title = "${e.number}. ${cleanTitle(e)}",
+                sub = if (p != null && p.second > 0) minutesLeft(p.first, p.second) else minutes,
+                progress = if (p != null && p.second > 0) (p.first * 100 / p.second).toInt() else -1,
+                watched = p == null && Prefs.isWatched(saved.key)
             )
-            Playback.vodItem(saved)
         }
-        if (items.isEmpty()) return
-        val start = index.coerceIn(0, items.size - 1)
-        val position = Prefs.progressOf(items[start].saved.key)?.first ?: 0L
-        Playback.start(this, items, start, position)
+        val focusedPos = episodeList.findFocus()?.let { episodeList.findContainingViewHolder(it)?.bindingAdapterPosition }
+        episodeAdapter.submit(null, cards)
+        if (focusedPos != null && focusedPos >= 0) episodeList.post { episodeList.focusCard(focusedPos) }
+    }
+
+    /** The episode to offer on the main button: the one in progress, else the first not yet watched. */
+    private fun resumeTarget(): Pair<Episode, Int>? {
+        val d = details ?: return null
+        val latest = Prefs.continueWatching().firstOrNull { it.item.kind == Kind.EPISODE && it.item.parentId == item.id }
+        if (latest != null) {
+            for (s in d.seasons) {
+                val list = d.episodes[s].orEmpty()
+                val i = list.indexOfFirst { it.id == latest.item.id }
+                if (i >= 0) return list[i] to i
+            }
+        }
+        for (s in d.seasons) {
+            val list = d.episodes[s].orEmpty()
+            val i = list.indexOfFirst { !Prefs.isWatched("EPISODE:${it.id}") }
+            if (i >= 0) return list[i] to i
+        }
+        val first = d.seasons.firstOrNull()?.let { d.episodes[it]?.firstOrNull() } ?: return null
+        return first to 0
+    }
+
+    private fun renderPlayButton() {
+        val target = resumeTarget()
+        if (target == null) {
+            playButton.isVisible = false
+            return
+        }
+        val e = target.first
+        val inProgress = Prefs.progressOf("EPISODE:${e.id}") != null
+        playButton.isVisible = true
+        playButton.text = "${if (inProgress) "Resume" else "Play"} ${Playback.episodeLabel(e)}"
+    }
+
+    private fun playNext() {
+        val target = resumeTarget() ?: return
+        val season = target.first.season
+        Playback.playEpisodes(this, seasonItems(season), target.second)
+    }
+
+    override fun onCardClick(card: Card, rail: Rail?, index: Int) {
+        Playback.playEpisodes(this, seasonItems(seasons[selectedSeason]), index)
+    }
+
+    override fun onCardMenu(card: Card, rail: Rail?, index: Int) {
+        val episode = episodes.getOrNull(index) ?: return
+        AlertDialog.Builder(this)
+            .setTitle("${Playback.episodeLabel(episode)} · ${cleanTitle(episode)}")
+            .setItems(arrayOf("Play", "Play from the beginning")) { _, which ->
+                Playback.playEpisodes(this, seasonItems(seasons[selectedSeason]), index, fromStart = which == 1)
+            }
+            .show()
+    }
+
+    private inner class SeasonAdapter : RecyclerView.Adapter<SeasonAdapter.Holder>() {
+        inner class Holder(val text: TextView) : RecyclerView.ViewHolder(text)
+
+        override fun getItemCount(): Int = seasons.size
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
+            val view = LayoutInflater.from(parent.context).inflate(R.layout.item_pill, parent, false) as TextView
+            val h = Holder(view)
+            view.setOnClickListener {
+                val p = h.bindingAdapterPosition
+                if (p == RecyclerView.NO_POSITION) return@setOnClickListener
+                if (p != selectedSeason) showSeason(p)
+                episodeList.post { episodeList.focusCard(0) }
+            }
+            view.setOnFocusChangeListener { _, hasFocus ->
+                val p = h.bindingAdapterPosition
+                if (!hasFocus || p == RecyclerView.NO_POSITION || p == selectedSeason) return@setOnFocusChangeListener
+                seasonJob?.cancel()
+                seasonJob = lifecycleScope.launch {
+                    delay(220)
+                    showSeason(p)
+                }
+            }
+            return h
+        }
+
+        override fun onBindViewHolder(holder: Holder, position: Int) {
+            val season = seasons[position]
+            holder.text.text = if (season > 0) "Season $season" else "Episodes"
+            holder.text.isSelected = position == selectedSeason
+        }
     }
 }

@@ -3,74 +3,120 @@
 
     <style name="Theme.CouchTV" parent="Theme.AppCompat.NoActionBar">
         <item name="android:windowBackground">@color/bg</item>
-        <item name="colorPrimary">@color/accent</item>
+        <item name="colorPrimary">@color/white</item>
         <item name="colorPrimaryDark">@color/bg</item>
-        <item name="colorAccent">@color/accent</item>
+        <item name="colorAccent">@color/white</item>
         <item name="android:textColorPrimary">@color/text</item>
         <item name="android:textColorSecondary">@color/text_dim</item>
         <item name="android:windowFullscreen">true</item>
         <item name="android:windowContentOverlay">@null</item>
+        <item name="android:fontFamily">@font/inter_regular</item>
+        <item name="fontFamily">@font/inter_regular</item>
     </style>
 
     <style name="Theme.CouchTV.Player">
         <item name="android:windowBackground">@android:color/black</item>
     </style>
 
-    <style name="Header">
-        <item name="android:layout_width">match_parent</item>
-        <item name="android:layout_height">wrap_content</item>
-        <item name="android:textColor">@color/text_dim</item>
-        <item name="android:textSize">13sp</item>
-        <item name="android:textAllCaps">true</item>
-        <item name="android:letterSpacing">0.08</item>
-        <item name="android:paddingStart">4dp</item>
-        <item name="android:paddingBottom">8dp</item>
-        <item name="android:singleLine">true</item>
-        <item name="android:ellipsize">end</item>
-    </style>
-
-    <style name="NavItem">
-        <item name="android:layout_width">match_parent</item>
-        <item name="android:layout_height">wrap_content</item>
-        <item name="android:layout_marginBottom">4dp</item>
-        <item name="android:background">@drawable/bg_row</item>
-        <item name="android:textColor">@color/row_text</item>
-        <item name="android:textSize">17sp</item>
-        <item name="android:paddingStart">14dp</item>
-        <item name="android:paddingEnd">10dp</item>
-        <item name="android:paddingTop">11dp</item>
-        <item name="android:paddingBottom">11dp</item>
-        <item name="android:focusable">true</item>
-        <item name="android:clickable">true</item>
-        <item name="android:singleLine">true</item>
-    </style>
-
+    <!-- White when focused, frosted otherwise: the Option A button. -->
     <style name="Btn">
         <item name="android:layout_width">wrap_content</item>
-        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_height">44dp</item>
         <item name="android:background">@drawable/bg_button</item>
-        <item name="android:textColor">@color/button_text</item>
+        <item name="android:textColor">@color/on_focus_text</item>
         <item name="android:textSize">16sp</item>
-        <item name="android:textStyle">bold</item>
+        <item name="android:fontFamily">@font/inter_bold</item>
         <item name="android:gravity">center</item>
-        <item name="android:minWidth">120dp</item>
         <item name="android:paddingStart">22dp</item>
         <item name="android:paddingEnd">22dp</item>
-        <item name="android:paddingTop">11dp</item>
-        <item name="android:paddingBottom">11dp</item>
+        <item name="android:drawablePadding">10dp</item>
+        <item name="drawableTint">@color/on_focus_text</item>
         <item name="android:focusable">true</item>
         <item name="android:clickable">true</item>
+        <item name="android:singleLine">true</item>
+        <item name="android:stateListAnimator">@animator/focus_lift_small</item>
+    </style>
+
+    <style name="IconBtn">
+        <item name="android:layout_width">44dp</item>
+        <item name="android:layout_height">44dp</item>
+        <item name="android:background">@drawable/bg_button</item>
+        <item name="android:padding">13dp</item>
+        <item name="tint">@color/on_focus_text</item>
+        <item name="android:focusable">true</item>
+        <item name="android:clickable">true</item>
+        <item name="android:stateListAnimator">@animator/focus_lift_small</item>
+    </style>
+
+    <style name="Tab">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">34dp</item>
+        <item name="android:background">@drawable/bg_tab</item>
+        <item name="android:textColor">@color/tab_text</item>
+        <item name="android:textSize">15sp</item>
+        <item name="android:fontFamily">@font/inter_semibold</item>
+        <item name="android:gravity">center</item>
+        <item name="android:paddingStart">11dp</item>
+        <item name="android:paddingEnd">11dp</item>
+        <item name="android:focusable">true</item>
+        <item name="android:clickable">true</item>
+        <item name="android:singleLine">true</item>
+    </style>
+
+    <style name="TopIcon">
+        <item name="android:layout_width">34dp</item>
+        <item name="android:layout_height">34dp</item>
+        <item name="android:background">@drawable/bg_tab_icon</item>
+        <item name="android:padding">7dp</item>
+        <item name="tint">@color/icon_tint</item>
+        <item name="android:focusable">true</item>
+        <item name="android:clickable">true</item>
+    </style>
+
+    <style name="Eyebrow">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:textColor">@color/text_dim</item>
+        <item name="android:textSize">12sp</item>
+        <item name="android:fontFamily">@font/inter_semibold</item>
+        <item name="android:letterSpacing">0.12</item>
+        <item name="android:textAllCaps">true</item>
+        <item name="android:singleLine">true</item>
+    </style>
+
+    <style name="RailTitle">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:textColor">@color/text</item>
+        <item name="android:textSize">17sp</item>
+        <item name="android:fontFamily">@font/inter_bold</item>
+        <item name="android:singleLine">true</item>
     </style>
 
     <style name="Input">
         <item name="android:layout_width">match_parent</item>
-        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_height">50dp</item>
         <item name="android:background">@drawable/bg_input</item>
         <item name="android:textColor">@color/text</item>
         <item name="android:textColorHint">@color/text_dim</item>
-        <item name="android:textSize">18sp</item>
-        <item name="android:padding">14dp</item>
+        <item name="android:textSize">17sp</item>
+        <item name="android:paddingStart">16dp</item>
+        <item name="android:paddingEnd">16dp</item>
         <item name="android:singleLine">true</item>
         <item name="android:focusable">true</item>
+    </style>
+
+    <style name="Badge">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:paddingStart">6dp</item>
+        <item name="android:paddingEnd">6dp</item>
+        <item name="android:paddingTop">2dp</item>
+        <item name="android:paddingBottom">2dp</item>
+        <item name="android:textColor">@color/white</item>
+        <item name="android:textSize">10sp</item>
+        <item name="android:fontFamily">@font/inter_extrabold</item>
+        <item name="android:letterSpacing">0.06</item>
+        <item name="android:singleLine">true</item>
     </style>
 </resources>

@@ -6,12 +6,14 @@ import android.os.Looper
 import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
+import android.view.ViewGroup
 import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.view.isInvisible
+import androidx.core.content.ContextCompat
 import androidx.core.view.isVisible
 import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.C
@@ -29,12 +31,12 @@ import androidx.media3.ui.PlayerView
 import coil.dispose
 import coil.load
 import com.tchabra.couchtv.R
+import com.tchabra.couchtv.data.EpgEntry
+import com.tchabra.couchtv.data.Guide
 import com.tchabra.couchtv.data.Prefs
-import com.tchabra.couchtv.data.Xtream
 import com.tchabra.couchtv.util.formatClock
 import com.tchabra.couchtv.util.formatDuration
 import com.tchabra.couchtv.util.toast
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -44,10 +46,17 @@ class PlayerActivity : AppCompatActivity() {
     private lateinit var player: ExoPlayer
     private lateinit var playerView: PlayerView
     private lateinit var overlay: View
+    private lateinit var strip: LinearLayout
     private lateinit var overlayLogo: ImageView
-    private lateinit var overlayName: TextView
-    private lateinit var overlayNow: TextView
+    private lateinit var overlayLogoText: TextView
+    private lateinit var overlayChannel: TextView
+    private lateinit var overlayTitle: TextView
+    private lateinit var overlayTimeRow: View
+    private lateinit var overlayStart: TextView
+    private lateinit var overlayEnd: TextView
+    private lateinit var overlayLeft: TextView
     private lateinit var overlayProgress: ProgressBar
+    private lateinit var overlayNextLabel: View
     private lateinit var overlayNext: TextView
     private lateinit var overlayClock: TextView
     private lateinit var errorView: TextView
@@ -79,10 +88,17 @@ class PlayerActivity : AppCompatActivity() {
         setContentView(R.layout.activity_player)
         playerView = findViewById(R.id.player_view)
         overlay = findViewById(R.id.live_overlay)
+        strip = findViewById(R.id.ov_strip)
         overlayLogo = findViewById(R.id.ov_logo)
-        overlayName = findViewById(R.id.ov_name)
-        overlayNow = findViewById(R.id.ov_now)
+        overlayLogoText = findViewById(R.id.ov_logo_text)
+        overlayChannel = findViewById(R.id.ov_channel)
+        overlayTitle = findViewById(R.id.ov_title)
+        overlayTimeRow = findViewById(R.id.ov_time_row)
+        overlayStart = findViewById(R.id.ov_start)
+        overlayEnd = findViewById(R.id.ov_end)
+        overlayLeft = findViewById(R.id.ov_left)
         overlayProgress = findViewById(R.id.ov_progress)
+        overlayNextLabel = findViewById(R.id.ov_next_label)
         overlayNext = findViewById(R.id.ov_next)
         overlayClock = findViewById(R.id.ov_clock)
         errorView = findViewById(R.id.player_error)
@@ -215,17 +231,29 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun showOverlay() {
-        val item = items.getOrNull(player.currentMediaItemIndex) ?: return
-        val number = item.saved.subtitle?.let { "$it  ·  " } ?: ""
-        overlayName.text = "$number${item.saved.title}"
-        val image = item.saved.image
+        val index = player.currentMediaItemIndex
+        val item = items.getOrNull(index) ?: return
+        val saved = item.saved
+        val number = saved.subtitle?.removePrefix("Ch ")
+        overlayChannel.text = listOfNotNull(number?.let { "Ch $it" }, saved.title).joinToString(" · ")
+        val image = saved.image
         if (image != null) {
-            overlayLogo.load(image)
+            overlayLogoText.isVisible = false
+            overlayLogo.load(image) {
+                listener(onError = { _, _ ->
+                    overlayLogoText.text = initials(saved.title)
+                    overlayLogoText.isVisible = true
+                })
+            }
         } else {
             overlayLogo.dispose()
             overlayLogo.setImageDrawable(null)
+            overlayLogoText.text = initials(saved.title)
+            overlayLogoText.isVisible = true
         }
         overlayClock.text = formatClock(System.currentTimeMillis() / 1000)
+        renderGuide(item, Guide.cached(item.streamId))
+        renderStrip(index)
         overlay.isVisible = true
         handler.removeCallbacks(hideOverlay)
         handler.postDelayed(hideOverlay, 6000)
@@ -240,34 +268,80 @@ class PlayerActivity : AppCompatActivity() {
         }
     }
 
+    private fun renderGuide(item: PlayItem, list: List<EpgEntry>?) {
+        val now = Guide.nowSeconds()
+        val current = list?.let { Guide.current(it, now) }
+        val next = list?.let { Guide.upcoming(it, now) }?.firstOrNull()
+        if (current != null) {
+            overlayTitle.text = current.title
+            overlayStart.text = formatClock(current.start)
+            overlayEnd.text = formatClock(current.end)
+            overlayProgress.progress = Guide.progress(current, now)
+            val left = ((current.end - now) / 60).coerceAtLeast(1)
+            overlayLeft.text = "$left min left"
+            overlayTimeRow.isVisible = true
+        } else {
+            overlayTitle.text = if (list == null) item.saved.title else "No guide information"
+            overlayTimeRow.isVisible = false
+        }
+        overlayNextLabel.isVisible = next != null
+        overlayNext.isVisible = next != null
+        overlayNext.text = next?.let { "${formatClock(it.start)}  ${it.title}" }.orEmpty()
+    }
+
+    /** Five channels around the one playing, so you can see what's on either side. */
+    private fun renderStrip(center: Int) {
+        strip.removeAllViews()
+        val count = items.size
+        if (count < 2) {
+            strip.isVisible = false
+            return
+        }
+        strip.isVisible = true
+        val span = minOf(5, count)
+        val before = (span - 1) / 2
+        val inflater = layoutInflater
+        for (k in 0 until span) {
+            val idx = ((center - before + k) % count + count) % count
+            val p = items[idx]
+            val view = inflater.inflate(R.layout.item_strip_card, strip, false)
+            val num = view.findViewById<TextView>(R.id.strip_num)
+            val name = view.findViewById<TextView>(R.id.strip_name)
+            val nowText = view.findViewById<TextView>(R.id.strip_now)
+            num.text = p.saved.subtitle?.removePrefix("Ch ").orEmpty()
+            name.text = p.saved.title
+            nowText.text = Guide.cached(p.streamId)?.let { Guide.current(it) }?.title.orEmpty()
+            if (idx == center) {
+                view.setBackgroundResource(R.drawable.bg_strip_current)
+                val ink = ContextCompat.getColor(this, R.color.ink)
+                val inkDim = ContextCompat.getColor(this, R.color.ink_dim)
+                name.setTextColor(ink)
+                num.setTextColor(inkDim)
+                nowText.setTextColor(inkDim)
+            }
+            if (k == span - 1) {
+                (view.layoutParams as? ViewGroup.MarginLayoutParams)?.marginEnd = 0
+            }
+            strip.addView(view)
+        }
+    }
+
     private fun loadGuide(item: PlayItem) {
-        overlayNow.text = ""
-        overlayNext.text = ""
-        overlayProgress.isInvisible = true
         epgJob?.cancel()
-        val acc = Prefs.account ?: return
         epgJob = lifecycleScope.launch {
-            delay(400)
-            val list = try {
-                Xtream.shortEpg(acc, item.streamId, 3)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                emptyList()
-            }
+            delay(300)
+            val list = Guide.get(item.streamId)
             if (items.getOrNull(player.currentMediaItemIndex) !== item) return@launch
-            val now = System.currentTimeMillis() / 1000
-            val current = list.firstOrNull { it.start <= now && it.end > now }
-            val next = list.firstOrNull { it !== current && it.start >= (current?.end ?: now) }
-            if (current != null) {
-                overlayNow.text = "Now: ${current.title}  (${formatClock(current.start)} – ${formatClock(current.end)})"
-                val span = (current.end - current.start).coerceAtLeast(1)
-                overlayProgress.progress = ((now - current.start) * 1000 / span).toInt()
-                overlayProgress.isInvisible = false
-            } else {
-                overlayNow.text = if (list.isEmpty()) "No guide information" else ""
+            if (overlay.isVisible) renderGuide(item, list)
+            // Neighbours for the strip, a few at a time.
+            val center = player.currentMediaItemIndex
+            val count = items.size
+            for (d in listOf(1, -1, 2, -2)) {
+                if (count < 2) break
+                val idx = ((center + d) % count + count) % count
+                Guide.get(items[idx].streamId)
             }
-            overlayNext.text = next?.let { "Next: ${formatClock(it.start)}  ${it.title}" } ?: ""
+            if (overlay.isVisible && items.getOrNull(player.currentMediaItemIndex) === item) renderStrip(center)
         }
     }
 

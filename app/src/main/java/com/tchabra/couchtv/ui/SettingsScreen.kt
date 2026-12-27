@@ -6,6 +6,8 @@ import androidx.appcompat.app.AlertDialog
 import androidx.lifecycle.lifecycleScope
 import com.tchabra.couchtv.BuildConfig
 import com.tchabra.couchtv.R
+import com.tchabra.couchtv.data.Details
+import com.tchabra.couchtv.data.Guide
 import com.tchabra.couchtv.data.Library
 import com.tchabra.couchtv.data.Prefs
 import com.tchabra.couchtv.data.Xtream
@@ -41,6 +43,8 @@ class SettingsScreen(host: MainActivity) : Screen(host) {
         refreshButton.setOnClickListener {
             Xtream.clearCache(host)
             Library.clear()
+            Details.clear()
+            Guide.clear()
             host.toast("Lists will download again")
             host.reloadAll()
         }
@@ -60,17 +64,6 @@ class SettingsScreen(host: MainActivity) : Screen(host) {
                 }
                 .setNegativeButton("Cancel", null)
                 .show()
-        }
-        listOf(format, userAgent, refreshButton, historyButton, signOutButton).forEach { button ->
-            button.setOnKeyListener { _, keyCode, event ->
-                if (keyCode == android.view.KeyEvent.KEYCODE_DPAD_LEFT &&
-                    event.action == android.view.KeyEvent.ACTION_DOWN
-                ) {
-                    host.focusNav()
-                } else {
-                    false
-                }
-            }
         }
     }
 
