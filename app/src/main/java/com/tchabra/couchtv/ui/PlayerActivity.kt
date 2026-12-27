@@ -18,12 +18,8 @@ import androidx.core.view.isVisible
 import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
-import androidx.media3.common.MediaMetadata
-import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
-import androidx.media3.datasource.DefaultHttpDataSource
-import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -106,11 +102,7 @@ class PlayerActivity : AppCompatActivity() {
         val start = PlayQueue.startIndex.coerceIn(0, items.size - 1)
         isLive = items[start].isLive
 
-        val http = DefaultHttpDataSource.Factory()
-            .setUserAgent(Prefs.userAgent)
-            .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(15_000)
-            .setReadTimeoutMs(30_000)
+        val http = Streams.httpFactory()
         val renderers = DefaultRenderersFactory(this).setEnableDecoderFallback(true)
         player = ExoPlayer.Builder(this, renderers)
             .setMediaSourceFactory(DefaultMediaSourceFactory(this).setDataSourceFactory(http))
@@ -140,17 +132,7 @@ class PlayerActivity : AppCompatActivity() {
         })
     }
 
-    private fun mediaItem(p: PlayItem, fallback: Boolean): MediaItem {
-        val url = if (fallback && p.altUrl != null) p.altUrl else p.url
-        val builder = MediaItem.Builder()
-            .setUri(url)
-            .setMediaId(p.saved.key)
-            .setMediaMetadata(MediaMetadata.Builder().setTitle(p.saved.title).build())
-        if (url.substringBefore('?').endsWith(".m3u8", ignoreCase = true)) {
-            builder.setMimeType(MimeTypes.APPLICATION_M3U8)
-        }
-        return builder.build()
-    }
+    private fun mediaItem(p: PlayItem, fallback: Boolean): MediaItem = Streams.mediaItem(p, fallback)
 
     private val listener = object : Player.Listener {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -189,28 +171,7 @@ class PlayerActivity : AppCompatActivity() {
         if (isLive) showOverlay()
     }
 
-    private fun describe(error: PlaybackException): String {
-        var cause: Throwable? = error.cause
-        while (cause != null) {
-            if (cause is HttpDataSource.InvalidResponseCodeException) {
-                return when (cause.responseCode) {
-                    401, 403 -> "The provider refused the stream (${cause.responseCode}). Another device may be using your connection."
-                    404 -> "This stream isn't available right now (404)."
-                    in 500..599 -> "The provider's server had an error (${cause.responseCode})."
-                    else -> "Server error ${cause.responseCode}."
-                }
-            }
-            if (cause is HttpDataSource.HttpDataSourceException) return "Couldn't reach the stream. Check your internet connection."
-            cause = cause.cause
-        }
-        return when (error.errorCode) {
-            PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
-            PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
-            PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED ->
-                "This TV can't decode this stream's format. Try switching the stream format in Settings."
-            else -> error.errorCodeName
-        }
-    }
+    private fun describe(error: PlaybackException): String = Streams.describe(error)
 
     private fun onItemChanged(reason: Int) {
         val index = player.currentMediaItemIndex
@@ -370,8 +331,12 @@ class PlayerActivity : AppCompatActivity() {
                     if (down) zap(-1)
                     return true
                 }
+                KeyEvent.KEYCODE_MENU -> {
+                    if (event.action == KeyEvent.ACTION_UP) openMultiview()
+                    return true
+                }
                 KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_DPAD_LEFT,
-                KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_INFO, KeyEvent.KEYCODE_MENU -> {
+                KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_INFO -> {
                     if (down && event.repeatCount == 0) toggleOverlay()
                     return true
                 }
@@ -388,6 +353,14 @@ class PlayerActivity : AppCompatActivity() {
             return true
         }
         return super.dispatchKeyEvent(event)
+    }
+
+    /** Hands the channel that's playing to Multiview, freeing this stream first. */
+    private fun openMultiview() {
+        val item = items.getOrNull(player.currentMediaItemIndex) ?: return
+        player.stop()
+        MultiViewActivity.open(this, listOf(item.saved), pickNext = true)
+        finish()
     }
 
     private fun saveProgress() {

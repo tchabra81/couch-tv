@@ -73,6 +73,7 @@ class LoginActivity : AppCompatActivity() {
                     return@launch
                 }
                 Prefs.account = account
+                Prefs.rememberLimits(info)
                 Library.clear()
                 Xtream.clearCache(this@LoginActivity)
                 startActivity(Intent(this@LoginActivity, MainActivity::class.java))

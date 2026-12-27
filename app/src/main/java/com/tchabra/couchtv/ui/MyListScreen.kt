@@ -77,6 +77,10 @@ class MyListScreen(host: MainActivity) : Screen(host), CardActions {
     }
 
     override fun onCardMenu(card: Card, rail: Rail?, index: Int) {
+        if (card.item.kind == Kind.LIVE) {
+            ChannelMenu.show(host, card.item) { render() }
+            return
+        }
         Prefs.toggleFavorite(card.item)
         host.toast("Removed ${card.item.title} from My List")
         render()

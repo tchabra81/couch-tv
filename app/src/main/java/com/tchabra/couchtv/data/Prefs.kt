@@ -54,6 +54,16 @@ object Prefs {
         get() = sp.getString("ua", UA_VLC) ?: UA_VLC
         set(value) = sp.edit().putString("ua", value).apply()
 
+    /** How many streams the provider allows at once; 0 when not known yet. */
+    var maxConnections: Int
+        get() = sp.getInt("max_cons", 0)
+        set(value) = sp.edit().putInt("max_cons", value).apply()
+
+    /** Remembers the plan's stream limit from a login answer. */
+    fun rememberLimits(info: AccountInfo) {
+        info.maxConnections?.trim()?.toIntOrNull()?.takeIf { it > 0 }?.let { maxConnections = it }
+    }
+
     // ---- Favorites ----
 
     fun favorites(): List<SavedItem> {

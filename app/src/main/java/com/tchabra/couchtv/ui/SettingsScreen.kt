@@ -91,6 +91,7 @@ class SettingsScreen(host: MainActivity) : Screen(host) {
         host.lifecycleScope.launch {
             account.text = try {
                 val info = Xtream.login(acc)
+                Prefs.rememberLimits(info)
                 val expires = info.expiresAt?.let { "expires ${formatDate(it)}" } ?: "no expiry date"
                 val connections = info.maxConnections?.let { max ->
                     "Connections in use: ${info.activeConnections ?: "?"} of $max"

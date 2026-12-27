@@ -226,9 +226,7 @@ class LiveScreen(host: MainActivity) : Screen(host) {
 
     private fun toggleFavorite(index: Int) {
         val row = rows.getOrNull(index) ?: return
-        val added = Prefs.toggleFavorite(row.item)
-        channelAdapter.notifyItemChanged(index)
-        host.toast(if (added) "Added ${row.item.title} to Favorites" else "Removed ${row.item.title} from Favorites")
+        ChannelMenu.show(host, row.item) { channelAdapter.notifyItemChanged(index) }
     }
 
     // ---- info panel ----

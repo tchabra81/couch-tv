@@ -415,6 +415,10 @@ class HomeScreen(host: MainActivity) : Screen(host), CardActions {
             return
         }
         if (item.kind == Kind.EPISODE) return
+        if (item.kind == Kind.LIVE) {
+            ChannelMenu.show(host, item) { refresh() }
+            return
+        }
         val added = Prefs.toggleFavorite(item)
         host.toast(if (added) "Added to My List" else "Removed from My List")
         refresh()

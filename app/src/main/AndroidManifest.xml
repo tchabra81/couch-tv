@@ -49,5 +49,11 @@
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation"
             android:exported="false"
             android:theme="@style/Theme.CouchTV.Player" />
+
+        <activity
+            android:name=".ui.MultiViewActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation"
+            android:exported="false"
+            android:theme="@style/Theme.CouchTV.Player" />
     </application>
 </manifest>
