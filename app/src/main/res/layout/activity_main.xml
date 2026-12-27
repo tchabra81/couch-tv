@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/bg"
+    android:orientation="horizontal"
+    android:paddingStart="24dp"
+    android:paddingTop="18dp"
+    android:paddingEnd="24dp"
+    android:paddingBottom="18dp">
+
+    <LinearLayout
+        android:id="@+id/nav"
+        android:layout_width="160dp"
+        android:layout_height="match_parent"
+        android:orientation="vertical">
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingStart="14dp"
+            android:paddingBottom="18dp"
+            android:text="@string/app_name"
+            android:textColor="@color/accent"
+            android:textSize="22sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/nav_live"
+            style="@style/NavItem"
+            android:text="@string/nav_live" />
+
+        <TextView
+            android:id="@+id/nav_movies"
+            style="@style/NavItem"
+            android:text="@string/nav_movies" />
+
+        <TextView
+            android:id="@+id/nav_series"
+            style="@style/NavItem"
+            android:text="@string/nav_series" />
+
+        <TextView
+            android:id="@+id/nav_favorites"
+            style="@style/NavItem"
+            android:text="@string/nav_favorites" />
+
+        <TextView
+            android:id="@+id/nav_recent"
+            style="@style/NavItem"
+            android:text="@string/nav_recent" />
+
+        <TextView
+            android:id="@+id/nav_search"
+            style="@style/NavItem"
+            android:text="@string/nav_search" />
+
+        <TextView
+            android:id="@+id/nav_settings"
+            style="@style/NavItem"
+            android:text="@string/nav_settings" />
+    </LinearLayout>
+
+    <FrameLayout
+        android:id="@+id/content"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_marginStart="16dp"
+        android:layout_weight="1" />
+</LinearLayout>

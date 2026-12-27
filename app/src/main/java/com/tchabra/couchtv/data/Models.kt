@@ -1,0 +1,117 @@
+package com.tchabra.couchtv.data
+
+import org.json.JSONObject
+
+enum class Kind { LIVE, MOVIE, SERIES, EPISODE }
+
+data class Account(val server: String, val username: String, val password: String)
+
+data class AccountInfo(
+    val status: String,
+    val expiresAt: Long?,
+    val maxConnections: String?,
+    val activeConnections: String?,
+    val formats: List<String>
+)
+
+data class Category(val id: String, val name: String)
+
+data class LiveChannel(
+    val id: Int,
+    val num: Int,
+    val name: String,
+    val icon: String?,
+    val categoryId: String,
+    val epgId: String?
+)
+
+data class Movie(
+    val id: Int,
+    val name: String,
+    val icon: String?,
+    val categoryId: String,
+    val ext: String,
+    val rating: String?
+)
+
+data class Show(
+    val id: Int,
+    val name: String,
+    val cover: String?,
+    val categoryId: String,
+    val rating: String?
+)
+
+data class Episode(
+    val id: String,
+    val season: Int,
+    val number: Int,
+    val title: String,
+    val ext: String,
+    val plot: String?,
+    val image: String?,
+    val durationSecs: Int
+)
+
+data class EpgEntry(val title: String, val description: String, val start: Long, val end: Long)
+
+class Section<T>(
+    val categories: List<Category>,
+    val items: List<T>,
+    private val byCategory: Map<String, List<T>>
+) {
+    fun itemsFor(categoryId: String): List<T> =
+        if (categoryId == ALL) items else byCategory[categoryId].orEmpty()
+
+    companion object {
+        const val ALL = "*"
+    }
+}
+
+/** A small, storable reference to something the user can favorite, resume or play. */
+data class SavedItem(
+    val kind: Kind,
+    val id: String,
+    val title: String,
+    val image: String?,
+    val ext: String? = null,
+    val parentId: String? = null,
+    val subtitle: String? = null
+) {
+    val key: String get() = "${kind.name}:$id"
+
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("kind", kind.name)
+        put("id", id)
+        put("title", title)
+        put("image", image ?: "")
+        put("ext", ext ?: "")
+        put("parent", parentId ?: "")
+        put("sub", subtitle ?: "")
+    }
+
+    companion object {
+        fun fromJson(o: JSONObject): SavedItem? = try {
+            SavedItem(
+                kind = Kind.valueOf(o.getString("kind")),
+                id = o.getString("id"),
+                title = o.optString("title"),
+                image = o.optString("image").ifBlank { null },
+                ext = o.optString("ext").ifBlank { null },
+                parentId = o.optString("parent").ifBlank { null },
+                subtitle = o.optString("sub").ifBlank { null }
+            )
+        } catch (e: Exception) {
+            null
+        }
+
+        fun of(c: LiveChannel) = SavedItem(
+            Kind.LIVE, c.id.toString(), c.name, c.icon,
+            subtitle = if (c.num > 0) "Ch ${c.num}" else null
+        )
+
+        fun of(m: Movie) = SavedItem(Kind.MOVIE, m.id.toString(), m.name, m.icon, ext = m.ext)
+
+        fun of(s: Show) = SavedItem(Kind.SERIES, s.id.toString(), s.name, s.cover)
+    }
+}
