@@ -89,7 +89,9 @@ class SearchScreen(host: MainActivity) : Screen(host) {
 
     override fun focusContent(): Boolean = input.requestFocus()
 
-    private fun refreshTile(position: Int) = adapter.refresh(position)
+    private fun refreshTile(position: Int) {
+        adapter.refresh(position)
+    }
 
     private fun hideKeyboard() {
         val imm = host.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager

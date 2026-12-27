@@ -77,7 +77,7 @@ class SeriesActivity : AppCompatActivity() {
         }
     )
 
-    private fun seasonAdapterSelected() = seasonAdapter.selectedIndex
+    private fun seasonAdapterSelected(): Int = seasonAdapter.selectedIndex
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
