@@ -88,12 +88,12 @@ class LiveScreen(host: MainActivity) : Screen(host) {
     }
 
     override fun onShown() {
-        if (section == null && !loading) load(false)
-    }
-
-    override fun onResume() {
-        // Favorite stars may have changed in the player or elsewhere.
-        if (section != null) channelAdapter.notifyDataSetChanged()
+        if (section == null && !loading) {
+            load(false)
+        } else if (section != null) {
+            // Favorite stars may have changed on another screen.
+            channelAdapter.notifyDataSetChanged()
+        }
     }
 
     override fun focusContent(): Boolean {

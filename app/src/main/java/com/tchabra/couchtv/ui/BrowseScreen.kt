@@ -33,6 +33,7 @@ class BrowseScreen(host: MainActivity, private val kind: Kind) : Screen(host) {
     private val header: TextView = root.findViewById(R.id.browse_header)
 
     private var categories: List<Category> = emptyList()
+    private var total = 0
     private var itemsFor: ((String) -> List<GridEntry.Tile>)? = null
     private var loading = false
     private var categoryJob: Job? = null
@@ -63,12 +64,12 @@ class BrowseScreen(host: MainActivity, private val kind: Kind) : Screen(host) {
         grid.layoutManager = lm
         grid.adapter = tileAdapter
         grid.itemAnimator = null
-        grid.autoSpan(140)
+        grid.autoSpan(138)
     }
 
     override fun onShown() {
         if (itemsFor == null && !loading) load(false)
-        grid.autoSpan(140)
+        grid.autoSpan(138)
     }
 
     override fun onResume() {
@@ -91,26 +92,29 @@ class BrowseScreen(host: MainActivity, private val kind: Kind) : Screen(host) {
                 if (kind == Kind.MOVIE) {
                     val s = Library.movies(host, force)
                     categories = s.categories
+                    total = s.items.size
                     itemsFor = { id ->
                         s.itemsFor(id).map { m -> GridEntry.Tile(SavedItem.of(m), sub = m.rating?.let { "★ $it" }) }
                     }
                 } else {
                     val s = Library.series(host, force)
                     categories = s.categories
+                    total = s.items.size
                     itemsFor = { id ->
                         s.itemsFor(id).map { show -> GridEntry.Tile(SavedItem.of(show), sub = show.rating?.let { "★ $it" }) }
                     }
                 }
                 state.hide()
                 body.isVisible = true
-                if (categories.size <= 1) {
+                if (total == 0 || categories.isEmpty()) {
                     state.message("There are no $noun on this account.")
                     return@launch
                 }
                 categoryAdapter.submit(categories)
-                showCategory(categories[1], 1)
+                val first = if (categories.size > 1) 1 else 0
+                showCategory(categories[first], first)
                 if (host.isCurrent(this@BrowseScreen) && (host.navHasFocus() || host.currentFocus == null)) {
-                    categoryList.focusRow(1)
+                    categoryList.focusRow(first)
                 }
             } catch (e: CancellationException) {
                 throw e

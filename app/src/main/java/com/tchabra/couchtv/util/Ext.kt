@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Base64
 import android.util.TypedValue
 import android.widget.Toast
+import androidx.core.view.doOnLayout
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.tchabra.couchtv.data.AuthException
@@ -73,9 +74,9 @@ fun friendlyError(e: Throwable): String = when (e) {
 
 /** Sets a grid's column count from its measured width once it's laid out. */
 fun RecyclerView.autoSpan(tileWidthDp: Int) {
-    post {
-        val lm = layoutManager as? GridLayoutManager ?: return@post
-        if (width <= 0) return@post
+    doOnLayout {
+        val lm = layoutManager as? GridLayoutManager ?: return@doOnLayout
+        if (width <= 0) return@doOnLayout
         val span = (width / context.dp(tileWidthDp)).coerceAtLeast(2)
         if (lm.spanCount != span) lm.spanCount = span
     }

@@ -45,7 +45,7 @@ abstract class TileGridScreen(host: MainActivity, title: String) : Screen(host) 
     }
 
     override fun onShown() {
-        grid.autoSpan(140)
+        grid.autoSpan(138)
         refresh()
     }
 

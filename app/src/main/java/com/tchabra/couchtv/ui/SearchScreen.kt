@@ -80,7 +80,7 @@ class SearchScreen(host: MainActivity) : Screen(host) {
     }
 
     override fun onShown() {
-        results.autoSpan(140)
+        results.autoSpan(138)
     }
 
     override fun onResume() {
