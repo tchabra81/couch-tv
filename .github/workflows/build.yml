@@ -25,23 +25,51 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: Restore signing key
+      # The signing key lives in the repo only as a password-protected PKCS12 file.
+      # The password is the SIGNING_PASSWORD repository secret, which only the owner sets.
+      - name: Signing key
         env:
-          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
         run: |
-          if [ -n "$KEYSTORE_B64" ]; then
-            echo "$KEYSTORE_B64" | base64 -d > app/release.keystore
-            echo "Using the release signing key."
-          else
-            echo "No KEYSTORE_B64 secret; the APK will be signed with a temporary debug key."
+          KS=app/signing/couchtv.p12
+          if [ -z "$SIGNING_PASSWORD" ]; then
+            echo "::warning::No SIGNING_PASSWORD secret yet, so this build uses a temporary key and can't update an installed copy."
+            exit 0
           fi
+          if [ ! -f "$KS" ]; then
+            mkdir -p app/signing
+            keytool -genkeypair -keystore "$KS" -storetype PKCS12 -alias couchtv -keyalg RSA -keysize 2048 \
+              -validity 12000 -storepass "$SIGNING_PASSWORD" -dname "CN=Couch TV, O=Personal"
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add "$KS"
+            git commit -m "Add password-protected signing key [skip ci]"
+            git push
+          fi
+          echo "SIGNING_KEYSTORE=$PWD/$KS" >> "$GITHUB_ENV"
 
       - name: Build
         env:
-          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
-          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
-          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
-        run: ./gradlew assembleRelease --no-daemon --stacktrace
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+        run: |
+          set -o pipefail
+          ./gradlew assembleRelease --no-daemon --console=plain 2>&1 | tee build.log
+
+      # Makes compile errors readable without signing in: as annotations and as a pre-release note.
+      - name: Report build errors
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          touch build.log
+          grep -E "^e: |^ERROR|error:|What went wrong|Could not|> Task .* FAILED" build.log | head -80 > errors.txt || true
+          if [ ! -s errors.txt ]; then tail -60 build.log > errors.txt; fi
+          head -10 errors.txt | while IFS= read -r line; do
+            msg="${line//'%'/'%25'}"
+            echo "::error title=Build error::${msg}"
+          done
+          gh release create "build-log-${{ github.run_number }}" --prerelease \
+            --title "Build ${{ github.run_number }} failed" --notes-file errors.txt --target "${{ github.sha }}" || true
 
       - name: Name the APK
         run: cp app/build/outputs/apk/release/app-release.apk CouchTV.apk

@@ -6,7 +6,12 @@ plugins {
 // GitHub Actions sets GITHUB_RUN_NUMBER, so every build gets a higher version
 // and installs over the previous one.
 val buildNumber = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
-val releaseKeystore = file("release.keystore")
+
+// The release key is created by the GitHub build and protected by the SIGNING_PASSWORD
+// repository secret. Without it, builds fall back to a temporary debug key.
+val keystorePath: String? = System.getenv("SIGNING_KEYSTORE")
+val keystorePassword: String? = System.getenv("SIGNING_PASSWORD")
+val hasReleaseKey = !keystorePath.isNullOrBlank() && !keystorePassword.isNullOrBlank() && file(keystorePath ?: "missing").exists()
 
 android {
     namespace = "com.tchabra.couchtv"
@@ -21,12 +26,13 @@ android {
     }
 
     signingConfigs {
-        create("release") {
-            if (releaseKeystore.exists()) {
-                storeFile = releaseKeystore
-                storePassword = System.getenv("SIGNING_STORE_PASSWORD")
-                keyAlias = System.getenv("SIGNING_KEY_ALIAS")
-                keyPassword = System.getenv("SIGNING_KEY_PASSWORD")
+        if (hasReleaseKey) {
+            create("release") {
+                storeFile = file(keystorePath ?: "missing")
+                storeType = "pkcs12"
+                storePassword = keystorePassword
+                keyAlias = "couchtv"
+                keyPassword = keystorePassword
             }
         }
     }
@@ -34,7 +40,7 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
-            signingConfig = if (releaseKeystore.exists()) {
+            signingConfig = if (hasReleaseKey) {
                 signingConfigs.getByName("release")
             } else {
                 signingConfigs.getByName("debug")
