@@ -23,6 +23,7 @@ class SettingsScreen(host: MainActivity) : Screen(host) {
     private val account: TextView = root.findViewById(R.id.set_account)
     private val format: TextView = root.findViewById(R.id.set_format)
     private val userAgent: TextView = root.findViewById(R.id.set_ua)
+    private val previewButton: TextView = root.findViewById(R.id.set_preview)
     private val refreshButton: TextView = root.findViewById(R.id.set_refresh)
     private val historyButton: TextView = root.findViewById(R.id.set_history)
     private val signOutButton: TextView = root.findViewById(R.id.set_signout)
@@ -38,6 +39,14 @@ class SettingsScreen(host: MainActivity) : Screen(host) {
             val agents = Prefs.USER_AGENTS
             val index = agents.indexOfFirst { it.second == Prefs.userAgent }
             Prefs.userAgent = agents[(index + 1) % agents.size].second
+            renderButtons()
+        }
+        previewButton.setOnClickListener {
+            Prefs.previewMode = when (Prefs.previewMode) {
+                "sound" -> "muted"
+                "muted" -> "off"
+                else -> "sound"
+            }
             renderButtons()
         }
         refreshButton.setOnClickListener {
@@ -82,6 +91,11 @@ class SettingsScreen(host: MainActivity) : Screen(host) {
         }
         val name = Prefs.USER_AGENTS.firstOrNull { it.second == Prefs.userAgent }?.first ?: "Custom"
         userAgent.text = "Player identity: $name"
+        previewButton.text = when (Prefs.previewMode) {
+            "muted" -> "Live TV preview: on, muted"
+            "off" -> "Live TV preview: off"
+            else -> "Live TV preview: on, with sound"
+        }
     }
 
     private fun loadAccount() {

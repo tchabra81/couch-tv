@@ -12,6 +12,9 @@ abstract class Screen(protected val host: MainActivity) {
     /** Called when returning to the app, e.g. after the player closes. */
     open fun onResume() {}
 
+    /** Called when another screen (the player, Multiview) covers the app. */
+    open fun onPause() {}
+
     /** Called when the section is swapped out. */
     open fun onHidden() {}
 

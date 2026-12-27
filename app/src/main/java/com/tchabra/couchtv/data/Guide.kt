@@ -36,7 +36,7 @@ object Guide {
         val acc = Prefs.account ?: return emptyList()
         val job = scope.async(start = CoroutineStart.LAZY) {
             val list = try {
-                gate.withPermit { Xtream.shortEpg(acc, streamId, 5) }
+                gate.withPermit { Xtream.shortEpg(acc, streamId, 8) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

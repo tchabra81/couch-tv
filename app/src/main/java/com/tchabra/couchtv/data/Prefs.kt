@@ -54,6 +54,11 @@ object Prefs {
         get() = sp.getString("ua", UA_VLC) ?: UA_VLC
         set(value) = sp.edit().putString("ua", value).apply()
 
+    /** Live TV's preview window: "sound", "muted" or "off". */
+    var previewMode: String
+        get() = sp.getString("preview", "sound") ?: "sound"
+        set(value) = sp.edit().putString("preview", value).apply()
+
     /** How many streams the provider allows at once; 0 when not known yet. */
     var maxConnections: Int
         get() = sp.getInt("max_cons", 0)

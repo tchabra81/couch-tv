@@ -845,6 +845,9 @@ class MultiViewActivity : AppCompatActivity() {
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
             val view = LayoutInflater.from(parent.context).inflate(R.layout.item_pill, parent, false) as TextView
+            // Categories: the chosen one is frosted, the one the remote is on is white.
+            view.setBackgroundResource(R.drawable.bg_pill_cat)
+            view.setTextColor(ContextCompat.getColorStateList(parent.context, R.color.cat_pill_text))
             val h = Holder(view)
             view.setOnClickListener {
                 val p = h.bindingAdapterPosition

@@ -150,6 +150,7 @@ class MainActivity : AppCompatActivity() {
     override fun onPause() {
         super.onPause()
         handler.removeCallbacks(tickClock)
+        screens[current]?.onPause()
     }
 
     override fun onDestroy() {
