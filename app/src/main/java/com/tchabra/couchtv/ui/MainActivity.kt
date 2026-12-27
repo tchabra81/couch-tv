@@ -81,6 +81,7 @@ class MainActivity : AppCompatActivity() {
             view.setOnFocusChangeListener { _, hasFocus ->
                 if (!hasFocus) return@setOnFocusChangeListener
                 showTopbar(true)
+                if (index == current) handler.removeCallbacks(switchToPending)
                 // The five sections switch as the remote moves across them; Search and Settings open on OK.
                 if (index <= MY_LIST && index != current) {
                     pendingTab = index
@@ -96,6 +97,16 @@ class MainActivity : AppCompatActivity() {
                 } else {
                     false
                 }
+            }
+        }
+
+        // Coming up out of a section always lands on that section's tab, not whichever tab is nearest.
+        window.decorView.viewTreeObserver.addOnGlobalFocusChangeListener { old, new ->
+            if (old == null || new == null || current < 0) return@addOnGlobalFocusChangeListener
+            val to = tabs.indexOf(new)
+            if (to >= 0 && to != current && tabs.indexOf(old) < 0 && isInContent(old)) {
+                handler.removeCallbacks(switchToPending)
+                tabs[current].requestFocus()
             }
         }
 
@@ -172,6 +183,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     fun isCurrent(s: Screen): Boolean = screens[current] === s
+
+    private fun isInContent(v: View): Boolean {
+        var p: View? = v
+        while (p != null) {
+            if (p === contentFrame) return true
+            p = p.parent as? View
+        }
+        return false
+    }
 
     fun tabsHaveFocus(): Boolean = tabs.any { it.hasFocus() }
 

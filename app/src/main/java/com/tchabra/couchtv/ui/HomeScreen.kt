@@ -130,7 +130,7 @@ class HomeScreen(host: MainActivity) : Screen(host), CardActions {
             }
             else -> state.message("Nothing here yet. Open Live TV to start watching.")
         }
-        if (wantsFocus && !empty && (host.tabsHaveFocus() || root.findFocus() == null)) {
+        if (wantsFocus && !empty && host.isCurrent(this) && (host.tabsHaveFocus() || root.findFocus() == null)) {
             wantsFocus = false
             focusContent()
         }
