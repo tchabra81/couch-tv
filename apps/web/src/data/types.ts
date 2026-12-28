@@ -35,17 +35,22 @@ export interface SeriesDetails {
 }
 
 export const ALL = "*"
+export const OTHER = "__other"
 
 export class Section<T> {
   private byCategory = new Map<string, T[]>()
   constructor(public categories: Category[], public items: T[], categoryOf: (t: T) => string) {
+    const known = new Set(categories.map((c) => c.id))
     for (const it of items) {
-      const c = categoryOf(it)
+      // Titles in a category the provider didn't list (or none) still show up, under "Other".
+      const c = known.has(categoryOf(it)) ? categoryOf(it) : OTHER
       let list = this.byCategory.get(c)
       if (!list) this.byCategory.set(c, (list = []))
       list.push(it)
     }
-    this.categories = categories.filter((c) => this.byCategory.has(c.id))
+    const listed = categories.filter((c) => c.id !== OTHER && this.byCategory.has(c.id))
+    if (this.byCategory.has(OTHER)) listed.push({ id: OTHER, name: listed.length ? "Other" : "All" })
+    this.categories = listed
   }
   itemsFor(id: string): T[] {
     return id === ALL ? this.items : this.byCategory.get(id) ?? []

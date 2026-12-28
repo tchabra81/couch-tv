@@ -35,7 +35,10 @@ export function Multiview({ start }: { start: SavedItem[] }) {
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape") nav.multiview(null)
+      if (e.key === "Escape") {
+        if (nav.get().sheet) nav.sheet(null)
+        else nav.multiview(null)
+      }
       else if (/^[1-4]$/.test(e.key) && Number(e.key) <= items.length) setAudio(Number(e.key) - 1)
     }
     window.addEventListener("keydown", key)
@@ -71,8 +74,15 @@ function Tile({ item, sound, onSound, onRemove, onMain, onFull }: { item: SavedI
   useEffect(() => {
     const url = streamUrl(item)
     if (url === "demo") return setMsg("Demo channel")
-    const h = attach(ref.current!, url, { live: true, muted: true, onPlaying: () => setMsg(null), onError: setMsg })
-    return () => h.destroy()
+    // A short pause lets the player's or preview's stream close first, for one-stream plans.
+    let h: { destroy: () => void } | null = null
+    const t = window.setTimeout(() => {
+      h = attach(ref.current!, url, { live: true, muted: true, onPlaying: () => setMsg(null), onError: setMsg })
+    }, 350)
+    return () => {
+      window.clearTimeout(t)
+      h?.destroy()
+    }
   }, [item.id])
   useEffect(() => {
     if (ref.current) ref.current.muted = !sound

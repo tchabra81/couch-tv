@@ -43,6 +43,8 @@ interface Group { id: string; name: string; list: LiveChannel[] }
 
 function LivePlayer({ req }: { req: PlayRequest }) {
   useStore()
+  // Keys go to the player, not the button that opened it.
+  useEffect(() => (document.activeElement as HTMLElement | null)?.blur(), [])
   useTick(15_000)
   const compact = useCompact()
   const s = library.liveNow
@@ -202,6 +204,37 @@ function ChannelPanel({ queue, queueName, current: cur, onPick, onClose }: { que
   const [gi, setGi] = useState(0)
   const g = groups[gi] ?? groups[0]
   const [n, grow] = useGrow(g?.list.length ?? 0, 80)
+  const [hi, setHi] = useState(() => Math.max(0, (g?.list ?? []).findIndex((c) => String(c.id) === cur.id)))
+  useEffect(() => {
+    if (gi > 0) setHi(0)
+  }, [gi])
+  // Arrow keys move through the list and Enter picks, before the player's own keys see them.
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (!g) return
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault()
+        e.stopImmediatePropagation()
+        setHi((h) => {
+          const next = Math.max(0, Math.min(g.list.length - 1, h + (e.key === "ArrowDown" ? 1 : -1)))
+          if (next > n - 10) grow()
+          return next
+        })
+      } else if (e.key === "Enter") {
+        e.preventDefault()
+        e.stopImmediatePropagation()
+        const c = g.list[hi]
+        if (c) onPick(c)
+      } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+        e.preventDefault()
+        e.stopImmediatePropagation()
+        if (e.key === "ArrowRight" && gi === groups.length - 1) onClose()
+        else setGi((x) => (x + (e.key === "ArrowLeft" ? -1 : 1) + groups.length) % groups.length)
+      }
+    }
+    window.addEventListener("keydown", key, true)
+    return () => window.removeEventListener("keydown", key, true)
+  }, [g, hi, n, gi, groups.length])
   useGuides((g?.list ?? []).slice(Math.max(0, n - 80), n).map((c) => c.id))
   useEffect(() => {
     const t = window.setTimeout(onClose, 20_000)
@@ -220,7 +253,7 @@ function ChannelPanel({ queue, queueName, current: cur, onPick, onClose }: { que
         const el = e.currentTarget
         if (el.scrollTop + el.clientHeight > el.scrollHeight - 600) grow()
       }}>
-        {g.list.slice(0, n).map((c) => <ChannelRow key={c.id} c={c} on={String(c.id) === cur.id} onClick={() => onPick(c)} />)}
+        {g.list.slice(0, n).map((c, i) => <ChannelRow key={c.id} c={c} on={i === hi} onClick={() => onPick(c)} />)}
       </div>
     </div>
   )

@@ -21,6 +21,8 @@
   --pad: 40px;
   --top: 76px;
   --safe-top: env(safe-area-inset-top, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   color-scheme: dark;
 }
@@ -384,3 +386,14 @@ img { display: block; }
 .compact .rail-arrow { display: none; }
 .compact .page-title { display: none; }
 @media (hover: none) { .card:hover { transform: none; box-shadow: none; } }
+.player .err { z-index: 5; pointer-events: none; }
+.player .err > div { pointer-events: auto; }
+
+/* Landscape iPhone: keep things out from under the notch. */
+.topbar, .mobile-top { padding-left: calc(var(--safe-left) + var(--pad)); padding-right: calc(var(--safe-right) + var(--pad)); }
+.compact .mobile-top { padding-left: calc(var(--safe-left) + 16px); padding-right: calc(var(--safe-right) + 16px); }
+.page .back { left: calc(var(--safe-left) + var(--pad)); }
+.player .close { left: calc(var(--safe-left) + 16px); }
+.player .ov { padding-left: calc(var(--safe-left) + 40px); padding-right: calc(var(--safe-right) + 40px); }
+.panel { padding-left: calc(var(--safe-left) + 24px); }
+.panel .row-hi { outline: 3px solid #fff; outline-offset: -3px; }

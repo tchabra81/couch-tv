@@ -233,6 +233,7 @@
         android:layout_height="match_parent"
         android:background="@drawable/bg_channel_panel"
         android:clipChildren="true"
+        android:translationZ="40dp"
         android:orientation="vertical"
         android:paddingStart="30dp"
         android:paddingTop="34dp"

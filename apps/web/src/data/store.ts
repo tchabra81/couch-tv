@@ -174,7 +174,17 @@ export function notifyRemote() {
 
 export const favorites = (): SavedItem[] => getField<SavedItem[]>("favorites", [])
 export const favoritesOf = (kind: Kind) => favorites().filter((f) => f.kind === kind)
-export const isFavorite = (key: string) => favorites().some((f) => keyOf(f) === key)
+let favAt = -1
+let favNow = new Set<string>()
+/** Favorite keys, parsed once per change rather than once per card. */
+export function favoriteKeys(): Set<string> {
+  if (favAt !== version) {
+    favNow = new Set(favorites().map(keyOf))
+    favAt = version
+  }
+  return favNow
+}
+export const isFavorite = (key: string) => favoriteKeys().has(key)
 
 /** Returns true if it's now a favorite. */
 export function toggleFavorite(item: SavedItem): boolean {
@@ -251,7 +261,16 @@ export function continueWatching(): { item: SavedItem; pos: number; dur: number 
     .map((p) => ({ item: p.item!, pos: p.pos ?? 0, dur: p.dur! }))
 }
 
-export const isWatched = (key: string) => getField<string[]>("watched", []).includes(key)
+let watchedAt = -1
+let watchedNow = new Set<string>()
+export function watchedSet(): Set<string> {
+  if (watchedAt !== version) {
+    watchedNow = new Set(getField<string[]>("watched", []))
+    watchedAt = version
+  }
+  return watchedNow
+}
+export const isWatched = (key: string) => watchedSet().has(key)
 export function markWatched(key: string) {
   const list = getField<string[]>("watched", [])
   if (list.includes(key)) return

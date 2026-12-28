@@ -46,7 +46,7 @@ export function visible<T>(kind: Kind, s: Section<T>, categoryOf: (t: T) => stri
 const ratingOf = (r: string | null) => (r ? Number(r) || -1 : -1)
 
 export function sortMovies(list: Movie[]): Movie[] {
-  const out = S.hideWatched("MOVIE") ? list.filter((m) => !S.isWatched(`MOVIE:${m.id}`)) : [...list]
+  const out = [...list]
   switch (S.sortMode("MOVIE")) {
     case "az": return out.sort((a, b) => a.name.localeCompare(b.name))
     case "rating": return out.sort((a, b) => ratingOf(b.rating) - ratingOf(a.rating))

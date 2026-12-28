@@ -11,7 +11,8 @@ export const isIOS = (): boolean => {
 export const isElectron = (): boolean => navigator.userAgent.includes("Electron")
 
 /** Phones get the touch layout with tabs along the bottom. */
-export const isCompact = (): boolean => window.matchMedia("(max-width: 760px)").matches
+export const COMPACT_QUERY = "(max-width: 760px), (pointer: coarse) and (max-height: 500px)"
+export const isCompact = (): boolean => window.matchMedia(COMPACT_QUERY).matches
 
 /** True when HLS has to go through the system player (iPhone and iPad). */
 export const nativeHls = (): boolean => {

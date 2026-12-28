@@ -1,9 +1,9 @@
 import { useMemo } from "preact/hooks"
 import * as S from "../data/store"
 import * as Sp from "../data/sports"
-import { movieDetails } from "../data/library"
+import { movieDetails, seriesDetails } from "../data/library"
 import type { SavedItem } from "../data/types"
-import { keyOf, savedMovie, savedShow } from "../data/types"
+import { keyOf, savedEpisode, savedMovie, savedShow } from "../data/types"
 import { isChannelShown } from "../data/arrange"
 import { ChannelCard, Img, Loading, PosterCard, Problem, Rail, ResumeCard, SavedChannelCard, channelMenu, openSaved, playChannel, useAsync, useGuides, useLibrary, useStore, vodMenu } from "../ui/common"
 import { GameCard, useGames } from "../ui/games"
@@ -100,8 +100,19 @@ export function Home() {
   )
 }
 
-export function resumeItem(item: SavedItem, pos: number) {
+export async function resumeItem(item: SavedItem, pos: number) {
   if (item.kind === "EPISODE" && item.parent) {
+    try {
+      const d = await seriesDetails(item.parent)
+      const all = d.seasons.flatMap((s) => d.episodes[s] ?? [])
+      const i = all.findIndex((e) => e.id === item.id)
+      if (i >= 0) {
+        nav.play({ item, startAt: pos, episodes: all.slice(i).map((e) => savedEpisode(e, item.parent!, d.name, d.cover)) })
+        return
+      }
+    } catch {
+      /* fall back to the show page */
+    }
     nav.push({ type: "show", id: item.parent })
     return
   }

@@ -104,11 +104,32 @@ function BottomTabs({ tab }: { tab: Tab }) {
 function SheetView() {
   const st = useNav()
   const s = st.sheet
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!s) return
+    const before = document.activeElement as HTMLElement | null
+    box.current?.querySelector<HTMLElement>(".item")?.focus()
+    const key = (e: KeyboardEvent) => {
+      const items = [...(box.current?.querySelectorAll<HTMLElement>(".item") ?? [])]
+      if (!items.length) return
+      const i = items.indexOf(document.activeElement as HTMLElement)
+      if (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Tab") {
+        e.preventDefault()
+        const back = e.key === "ArrowUp" || (e.key === "Tab" && e.shiftKey)
+        items[(i + (back ? -1 : 1) + items.length) % items.length].focus()
+      }
+    }
+    window.addEventListener("keydown", key)
+    return () => {
+      window.removeEventListener("keydown", key)
+      before?.focus?.()
+    }
+  }, [s])
   if (!s) return null
   const close = () => nav.sheet(null)
   return (
     <div class="veil" onClick={close}>
-      <div class="sheet" onClick={(e) => e.stopPropagation()}>
+      <div class="sheet" ref={box} onClick={(e) => e.stopPropagation()}>
         {s.title && <div class="title">{s.title}</div>}
         {s.message && <div class="msg">{s.message}</div>}
         {s.items.map((it, i) => (

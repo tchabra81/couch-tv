@@ -74,9 +74,13 @@ function ListLayout({ list, s, groupName, compact }: { list: LiveChannel[]; s: S
   useTick()
   useGuides(list.slice(Math.max(0, n - 80), n).map((c) => c.id))
   useGuides([sel.id])
+  const selIdx = useRef(0)
   useEffect(() => {
-    if (!list.includes(sel)) setSel(list[0])
-  }, [list])
+    // If the picked channel goes away (hidden, unfavorited), stay at the same spot in the list.
+    const i = list.indexOf(sel)
+    if (i >= 0) selIdx.current = i
+    else setSel(list[Math.min(selIdx.current, list.length - 1)] ?? list[0])
+  }, [list, sel])
 
   const choose = (c: LiveChannel) => {
     if (compact || c === sel) playChannel(c, list, groupName)
@@ -164,7 +168,7 @@ export function Preview({ channel, onOpen, big }: { channel: LiveChannel; onOpen
   const ref = useRef<HTMLVideoElement>(null)
   const [state, setState] = useState<"idle" | "loading" | "playing" | "error">("idle")
   const [msg, setMsg] = useState("")
-  const blocked = !!st.player || !!st.multiview || mode === "off" || document.visibilityState === "hidden"
+  const blocked = !!st.player || !!st.multiview || st.pages.length > 0 || mode === "off" || document.visibilityState === "hidden"
   useEffect(() => {
     if (blocked || !ref.current) return setState("idle")
     let handle: { destroy: () => void } | null = null
@@ -213,9 +217,13 @@ function FavoritesGuide({ list, s }: { list: LiveChannel[]; s: Section<LiveChann
   const [sel, setSel] = useState<LiveChannel>(list[0])
   useTick()
   useGuides(list.map((c) => c.id))
+  const selIdx = useRef(0)
   useEffect(() => {
-    if (!list.includes(sel)) setSel(list[0])
-  }, [list])
+    // If the picked channel goes away (hidden, unfavorited), stay at the same spot in the list.
+    const i = list.indexOf(sel)
+    if (i >= 0) selIdx.current = i
+    else setSel(list[Math.min(selIdx.current, list.length - 1)] ?? list[0])
+  }, [list, sel])
   const now = nowSeconds()
   const start = Math.floor(now / 1800) * 1800
   const end = start + WINDOW

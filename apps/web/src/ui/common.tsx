@@ -5,7 +5,7 @@ import { cachedGuide, current, getGuide, onGuide, progress } from "../data/guide
 import { library } from "../data/library"
 import type { LiveChannel, Movie, SavedItem, Section, Show } from "../data/types"
 import { keyOf, savedChannel, savedMovie, savedShow } from "../data/types"
-import { isCompact } from "../data/platform"
+import { COMPACT_QUERY, isCompact } from "../data/platform"
 import { Icon } from "./icons"
 import { nav } from "./nav"
 
@@ -23,7 +23,7 @@ export function useStore(): number {
 export function useCompact(): boolean {
   const [c, setC] = useState(isCompact())
   useEffect(() => {
-    const m = window.matchMedia("(max-width: 760px)")
+    const m = window.matchMedia(COMPACT_QUERY)
     const fn = () => setC(m.matches)
     m.addEventListener("change", fn)
     return () => m.removeEventListener("change", fn)
@@ -90,8 +90,8 @@ export function useAsync<T>(fn: () => Promise<T>, deps: unknown[]): { data: T | 
 
 /** Starts drawing a long list a screenful at a time. */
 export function useGrow(total: number, step = 60): [number, () => void] {
+  // Lists that should start over are remounted with a new key; removing one item keeps your place.
   const [n, setN] = useState(step)
-  useEffect(() => setN(step), [total])
   return [Math.min(n, total), () => setN((x) => x + step)]
 }
 

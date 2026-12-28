@@ -221,18 +221,24 @@ export function remember(g: Game, list: GameChannel[]) {
   list.slice(0, 3).forEach((m) => channelGame.set(m.channel.id, gameKey(g)))
 }
 
+let mapKey = ""
+let mapFor: Section<LiveChannel> | null = null
+let chanToGame = new Map<number, Game>()
 export function gameForChannel(c: LiveChannel, s: Section<LiveChannel>): Game | null {
-  const known = channelGame.get(c.id)
-  if (known) {
-    const g = cachedGames().find((x) => gameKey(x) === known)
-    if (g && g.state === "in") return g
+  const live = cachedGames().filter((x) => x.state === "in")
+  // Rebuild at most every 30 s, or when games, the channel list or the profile's choices change.
+  const key = `${S.storeVersion()}|${Math.floor(Date.now() / 30_000)}|${live.map(gameKey).join(",")}`
+  if (mapFor !== s || key !== mapKey) {
+    chanToGame = new Map()
+    for (const g of live) {
+      const m = channelsFor(g, s)
+      remember(g, m)
+      for (const x of m.slice(0, 3)) if (!chanToGame.has(x.channel.id)) chanToGame.set(x.channel.id, g)
+    }
+    mapFor = s
+    mapKey = key
   }
-  for (const g of cachedGames().filter((x) => x.state === "in")) {
-    const m = channelsFor(g, s)
-    remember(g, m)
-    if (m.slice(0, 3).some((x) => x.channel.id === c.id)) return g
-  }
-  return null
+  return chanToGame.get(c.id) ?? null
 }
 
 export function scoreLine(g: Game): string {

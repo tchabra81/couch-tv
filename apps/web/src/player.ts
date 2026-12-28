@@ -29,7 +29,9 @@ export function attach(video: HTMLVideoElement, url: string, o: PlayOptions): Pl
   }
   const onVideoError = () => {
     const code = video.error?.code
-    if (code === 4) fail(ext === "mkv" || ext === "avi" ? "This file type can't play here. Try another copy if the provider has one." : "This stream format isn't supported here.")
+    if (code === 4) fail(ext === "mkv" || ext === "avi" ? "This file type can't play here. Try another copy if the provider has one."
+      : o.live || ext === "m3u8" ? "Couldn't load this stream. It may be offline, or your connection limit is in use on another device."
+      : "This stream format isn't supported here.")
     else if (code) fail("The stream stopped. The provider may be busy, or your connection limit was reached.")
   }
   const start = () => {
@@ -53,16 +55,22 @@ export function attach(video: HTMLVideoElement, url: string, o: PlayOptions): Pl
   if (ext === "m3u8" && !nativeHls() && Hls.isSupported()) {
     hls = new Hls({ lowLatencyMode: false, backBufferLength: o.live ? 30 : 90, maxBufferLength: o.live ? 20 : 45, manifestLoadingMaxRetry: 3, levelLoadingMaxRetry: 4 })
     hls.on(Hls.Events.ERROR, (_e, d) => {
-      if (!d.fatal) return
-      if (d.type === Hls.ErrorTypes.NETWORK_ERROR && retries < 3) {
+      if (!d.fatal || dead) return
+      const status = (d.response as { code?: number } | undefined)?.code ?? 0
+      const refused = status === 401 || status === 403 || status === 458 || status === 509
+      const manifest = d.details === Hls.ErrorDetails.MANIFEST_LOAD_ERROR || d.details === Hls.ErrorDetails.MANIFEST_LOAD_TIMEOUT || d.details === Hls.ErrorDetails.MANIFEST_PARSING_ERROR
+      if (d.type === Hls.ErrorTypes.NETWORK_ERROR && !refused && status !== 404 && retries < 3) {
         retries++
-        window.setTimeout(() => hls?.startLoad(), 1500 * retries)
+        window.setTimeout(() => {
+          if (dead || !hls) return
+          if (manifest) hls.loadSource(url)
+          else hls.startLoad()
+        }, 1500 * retries)
       } else if (d.type === Hls.ErrorTypes.MEDIA_ERROR && retries < 2) {
         retries++
         hls?.recoverMediaError()
       } else {
-        const status = (d.response as { code?: number } | undefined)?.code
-        fail(status === 401 || status === 403 || status === 509 || status === 458
+        fail(refused
           ? "The provider turned this stream down. Your connection limit may be in use on another device."
           : "Couldn't load this stream. It may be offline right now.")
       }
@@ -79,7 +87,7 @@ export function attach(video: HTMLVideoElement, url: string, o: PlayOptions): Pl
           if (dead || !ts) return
           ts.unload()
           ts.load()
-          void ts.play()
+          void Promise.resolve(ts.play()).catch(() => {})
         }, 1500 * retries)
       } else fail(detail === "HttpStatusCodeInvalid" ? "The provider turned this stream down. Your connection limit may be in use on another device." : "Couldn't load this stream. It may be offline right now.")
     })
@@ -96,12 +104,12 @@ export function attach(video: HTMLVideoElement, url: string, o: PlayOptions): Pl
     let last = -1
     stallTimer = window.setInterval(() => {
       if (video.paused || dead) return
-      if (video.currentTime === last && video.readyState < 3) {
+      if (video.currentTime === last && video.readyState < 3 && !dead) {
         if (hls) hls.startLoad()
         else if (ts) {
           ts.unload()
           ts.load()
-          void ts.play()
+          void Promise.resolve(ts.play()).catch(() => {})
         }
       }
       last = video.currentTime

@@ -24,7 +24,7 @@ export const toItem = (kind: VodKind, x: Movie | Show): SavedItem => (kind === "
 function prepared(kind: VodKind, list: (Movie | Show)[]): (Movie | Show)[] {
   let out = kind === "MOVIE" ? A.sortMovies(list as Movie[]) : A.sortShows(list as Show[])
   if (S.hideWatched(kind)) {
-    const watched = new Set(S.getField<string[]>("watched", []))
+    const watched = S.watchedSet()
     out = (out as (Movie | Show)[]).filter((x) => !watched.has(`${kind}:${x.id}`)) as typeof out
   }
   return out as (Movie | Show)[]
@@ -48,7 +48,8 @@ export function Controls({ kind }: { kind: VodKind }) {
 
 function BrowseBody({ kind, s }: { kind: VodKind; s: Section<Movie> | Section<Show> }) {
   const compact = useCompact()
-  const v = S.storeVersion()
+  // Only what these rows depend on, so a resume point saved while playing doesn't rebuild them.
+  const v = `${S.sortMode(kind)}|${S.hideWatched(kind)}|${S.hideWatched(kind) ? S.stamped("watched", []).t : 0}|${S.stamped("hiddenCats", {}).t}|${S.stamped("orderCats", {}).t}|${S.currentProfileId()}`
   const cats = useMemo(() => A.categories(kind, s as Section<Movie | Show>), [s, v])
   const [focus, setFocus] = useState<Movie | Show | null>(null)
   const [n, grow] = useGrow(cats.length, 8)
@@ -128,7 +129,8 @@ function BrowseHead({ kind, raw }: { kind: VodKind; raw: Movie | Show }) {
 export function CategoryPage({ kind, id, name }: { kind: VodKind; id: string; name: string }) {
   useStore()
   const lib = useLibrary(kind === "MOVIE" ? "movies" : "series")
-  const items = useMemo(() => (lib.data ? prepared(kind, (lib.data as Section<Movie | Show>).itemsFor(id)) : []), [lib.data, S.storeVersion()])
+  const items = useMemo(() => (lib.data ? prepared(kind, (lib.data as Section<Movie | Show>).itemsFor(id)) : []),
+    [lib.data, S.sortMode(kind), S.hideWatched(kind), S.hideWatched(kind) ? S.stamped("watched", []).t : 0])
   const [n, grow] = useGrow(items.length, 120)
   const onScroll = (e: Event) => {
     const el = e.currentTarget as HTMLElement
