@@ -1,0 +1,6 @@
+# Sync service for Couch TV: keeps profiles, favorites, My List and watch history in step across devices.
+[build]
+  publish = "public"
+  functions = "netlify/functions"
+  # Only redeploy when something in this folder changed.
+  ignore = "git diff --quiet $CACHED_COMMIT_REF $COMMIT_REF -- ."
