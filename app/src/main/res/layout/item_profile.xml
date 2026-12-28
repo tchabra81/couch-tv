@@ -44,6 +44,6 @@
         android:fontFamily="@font/inter_semibold"
         android:gravity="center"
         android:singleLine="true"
-        android:textColor="@color/category_text"
+        android:textColor="@color/profile_name"
         android:textSize="16sp" />
 </LinearLayout>

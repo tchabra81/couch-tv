@@ -401,14 +401,19 @@ object Sports {
         return cachedGame(key)
     }
 
+    private val noGameAt = HashMap<Int, Long>()
+
     /** Works out which live game (if any) this channel is showing, from cached scores only. */
     fun findGameFor(c: LiveChannel, s: Section<LiveChannel>): Game? {
-        gameOnChannel(c.id)?.let { return it }
+        gameOnChannel(c.id)?.let { if (it.isLive) return it }
+        val now = System.currentTimeMillis()
+        synchronized(noGameAt) { noGameAt[c.id] }?.let { if (now - it < 60_000) return null }
         for (g in cachedGames().filter { it.isLive }) {
             val matches = channelsFor(g, s)
             remember(g, matches)
             if (matches.take(3).any { it.channel.id == c.id }) return g
         }
+        synchronized(noGameAt) { noGameAt[c.id] = now }
         return null
     }
 

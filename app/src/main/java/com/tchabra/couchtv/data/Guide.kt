@@ -18,7 +18,7 @@ import kotlinx.coroutines.sync.withPermit
 object Guide {
     private const val TTL_MS = 5 * 60_000L
 
-    private val cache = HashMap<Int, Pair<Long, List<EpgEntry>>>()
+    private val cache = java.util.concurrent.ConcurrentHashMap<Int, Pair<Long, List<EpgEntry>>>()
     private val inFlight = HashMap<Int, Deferred<List<EpgEntry>>>()
     private val gate = Semaphore(4)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)

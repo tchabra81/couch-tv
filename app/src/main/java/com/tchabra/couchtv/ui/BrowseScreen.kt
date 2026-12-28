@@ -198,6 +198,16 @@ class BrowseScreen(host: MainActivity, private val kind: Kind) : Screen(host), C
     }
 
     private fun submit(keepFocus: Boolean) {
+        val chip = if (keepFocus) controls.findFocus() else null
+        if (chip != null) {
+            submitRows(keepFocus = false)
+            list.post { chip.requestFocus() }
+            return
+        }
+        submitRows(keepFocus)
+    }
+
+    private fun submitRows(keepFocus: Boolean) {
         val mine = myListRail()
         myListSignature = mine?.cards?.joinToString(",") { it.item.key }.orEmpty()
         val spot = if (keepFocus) adapter.focusedSpot(list) else null
