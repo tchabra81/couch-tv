@@ -11,7 +11,8 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:importantForAccessibility="no"
-        android:scaleType="centerCrop" />
+        android:cropToPadding="true"
+                    android:scaleType="centerCrop" />
 
     <View
         android:layout_width="720dp"

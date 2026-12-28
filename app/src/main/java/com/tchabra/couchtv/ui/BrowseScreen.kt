@@ -37,7 +37,8 @@ class BrowseScreen(host: MainActivity, private val kind: Kind) : Screen(host), C
     private val title: TextView = root.findViewById(R.id.browse_title)
     private val meta: TextView = root.findViewById(R.id.browse_meta)
     private val desc: TextView = root.findViewById(R.id.browse_desc)
-    private val list: RecyclerView = root.findViewById(R.id.browse_rails)
+    // The layout manager has to be set before anything is inflated against this list.
+    private val list: RecyclerView = root.findViewById<RecyclerView>(R.id.browse_rails).also { it.layoutManager = TopSnapLayoutManager(host) }
     private val controls: View = host.layoutInflater.inflate(R.layout.view_browse_controls, list, false)
     private val sortButton: TextView = controls.findViewById(R.id.ctl_sort)
     private val watchedButton: TextView = controls.findViewById(R.id.ctl_watched)
@@ -67,7 +68,6 @@ class BrowseScreen(host: MainActivity, private val kind: Kind) : Screen(host), C
         }
         controls.findViewById<View>(R.id.ctl_edit).setOnClickListener { ArrangeActivity.categories(host, kind) }
         renderControls()
-        list.layoutManager = TopSnapLayoutManager(host)
         list.adapter = adapter
         list.itemAnimator = null
         list.setItemViewCacheSize(4)

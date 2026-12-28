@@ -22,7 +22,8 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:importantForAccessibility="no"
-            android:scaleType="centerCrop" />
+            android:cropToPadding="true"
+                    android:scaleType="centerCrop" />
 
         <TextView
             android:id="@+id/card_logo_text"

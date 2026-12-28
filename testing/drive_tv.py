@@ -141,6 +141,7 @@ if not alive():
     launch()
 tap("tab_home")
 time.sleep(4)
+key("KEYCODE_DPAD_UP", 5, pause=0.5)
 for i, name in enumerate(["live", "sports", "movies", "shows"]):
     key("KEYCODE_DPAD_RIGHT")
     time.sleep(8)
@@ -166,6 +167,28 @@ check("movies-rows")
 key("KEYCODE_DPAD_UP", 6, pause=0.6)
 shot("movies-up")
 check("movies-up")
+
+# 4. Open a movie and a show from their rows.
+for tab in ["tab_movies", "tab_shows"]:
+    if not alive():
+        launch()
+    tap(tab)
+    time.sleep(8)
+    key("KEYCODE_DPAD_DOWN", 2, pause=1.2)
+    key("KEYCODE_DPAD_CENTER")
+    time.sleep(6)
+    shot(f"open-from-{tab}")
+    check(f"open-from-{tab}")
+    key("KEYCODE_BACK")
+    time.sleep(2)
+
+# 5. Settings, with the Sync row.
+if not alive():
+    launch()
+tap("top_settings")
+time.sleep(4)
+shot("settings")
+check("settings")
 
 with open(f"{OUT}/logcat.txt", "w") as f:
     f.write(adb("logcat", "-d", "-v", "time", timeout=120).stdout)

@@ -11,7 +11,8 @@
         android:layout_gravity="top|end"
         android:alpha="0.9"
         android:importantForAccessibility="no"
-        android:scaleType="centerCrop" />
+        android:cropToPadding="true"
+                    android:scaleType="centerCrop" />
 
     <View
         android:layout_width="560dp"
