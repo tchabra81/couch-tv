@@ -99,6 +99,7 @@ def check(label):
     if c:
         with open(f"{OUT}/crash-{label}.txt", "w") as f:
             f.write(c)
+        log("----- crash -----\n" + "\n".join(c.splitlines()[:80]) + "\n-----------------")
         adb("logcat", "-c", "-b", "crash")
     return bool(c) or not a
 
