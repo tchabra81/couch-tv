@@ -124,15 +124,13 @@ function SheetView() {
 
 function AskView() {
   const st = useNav()
-  const a = st.ask
-  const [v, setV] = useState("")
+  return st.ask ? <AskForm a={st.ask} key={st.ask.title + (st.ask.value ?? "")} /> : null
+}
+
+function AskForm({ a }: { a: NonNullable<ReturnType<typeof nav.get>["ask"]> }) {
+  const [v, setV] = useState(a.value ?? "")
   const input = useRef<HTMLInputElement>(null)
-  useEffect(() => {
-    if (!a) return
-    setV(a.value ?? "")
-    window.setTimeout(() => input.current?.focus(), 30)
-  }, [a])
-  if (!a) return null
+  useEffect(() => input.current?.focus(), [])
   const ok = () => {
     nav.ask(null)
     a.onOk(v)
