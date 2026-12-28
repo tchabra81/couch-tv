@@ -1,0 +1,43 @@
+name: Test the TV app on a virtual Android TV
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get the latest APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download --repo ${{ github.repository }} --pattern CouchTV.apk
+      - name: Start the pretend provider
+        run: nohup python3 testing/mock_xtream.py 8000 10.0.2.2 > mock.log 2>&1 &
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run on Android TV (Android 9, like Fire OS 7)
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 28
+          target: android-tv
+          arch: x86
+          profile: tv_1080p
+          force-avd-creation: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -memory 2048
+          disable-animations: true
+          script: python3 testing/drive_tv.py out CouchTV.apk
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tv-test
+          path: |
+            out
+            mock.log
