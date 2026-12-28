@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- clipChildren keeps rows that scroll up from drawing over the title and the top bar. -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:clipChildren="false">
+    android:clipChildren="true">
 
     <ImageView
         android:id="@+id/browse_backdrop"
