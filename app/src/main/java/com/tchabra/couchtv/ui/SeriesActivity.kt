@@ -85,6 +85,14 @@ class SeriesActivity : AppCompatActivity(), CardActions {
 
         seasonList.layoutManager = LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
         seasonList.adapter = seasonAdapter
+        // Up or down into the seasons lands on the season being shown, not the nearest pill (which would switch seasons).
+        seasonList.viewTreeObserver.addOnGlobalFocusChangeListener { old, new ->
+            if (new == null || new.parent !== seasonList || old?.parent === seasonList) return@addOnGlobalFocusChangeListener
+            seasonJob?.cancel()
+            if (seasonList.getChildAdapterPosition(new) != selectedSeason) {
+                seasonList.findViewHolderForAdapterPosition(selectedSeason)?.itemView?.requestFocus()
+            }
+        }
         seasonList.itemAnimator = null
         episodeList.layoutManager = LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
         episodeList.adapter = episodeAdapter
@@ -181,9 +189,10 @@ class SeriesActivity : AppCompatActivity(), CardActions {
 
     private fun renderEpisodes() {
         val items = seasonItems(seasons.getOrNull(selectedSeason) ?: return)
+        val history = Prefs.progressSnapshot()
         val cards = episodes.mapIndexed { i, e ->
             val saved = items[i]
-            val p = Prefs.progressOf(saved.key)
+            val p = history[saved.key]
             val minutes = (e.durationSecs / 60).takeIf { it > 0 }?.let { "$it min" }
             Card(
                 saved, CardStyle.EPISODE,

@@ -42,7 +42,7 @@ class MyListScreen(host: MainActivity) : Screen(host), CardActions {
         val favorites = Prefs.favorites()
         val sig = favorites.joinToString(",") { it.key }
         if (sig == signature) {
-            adapter.notifyDataSetChanged()
+            adapter.refreshInPlace()
             return
         }
         signature = sig

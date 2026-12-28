@@ -173,7 +173,7 @@ class BrowseScreen(host: MainActivity, private val kind: Kind) : Screen(host), C
                 categoryRails = rails
                 loaded = true
                 if (rails.isEmpty()) {
-                    state.message("There are no $noun on this account.")
+                    state.error("No $noun came back from your provider. It may be busy; try again in a minute.") { load(true) }
                     return@launch
                 }
                 state.hide()

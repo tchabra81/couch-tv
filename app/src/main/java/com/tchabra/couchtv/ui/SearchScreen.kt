@@ -82,7 +82,7 @@ class SearchScreen(host: MainActivity) : Screen(host), CardActions {
     }
 
     override fun onResume() {
-        if (host.isCurrent(this)) adapter.notifyDataSetChanged()
+        if (host.isCurrent(this)) adapter.refreshInPlace()
     }
 
     override fun onHidden() = hideKeyboard()

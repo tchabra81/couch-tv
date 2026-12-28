@@ -172,6 +172,17 @@ object Prefs {
             JSONObject()
         }
 
+    /** Every resume point at once, as (positionMs, durationMs), for screens that show many. */
+    fun progressSnapshot(): Map<String, Pair<Long, Long>> {
+        val r = progressRoot()
+        val out = HashMap<String, Pair<Long, Long>>()
+        for (k in r.keys()) {
+            val o = r.optJSONObject(k) ?: continue
+            if (!o.optBoolean("del")) out[k] = o.optLong("pos") to o.optLong("dur")
+        }
+        return out
+    }
+
     /** (positionMs, durationMs) or null. */
     fun progressOf(key: String): Pair<Long, Long>? {
         val o = progressRoot().optJSONObject(key) ?: return null

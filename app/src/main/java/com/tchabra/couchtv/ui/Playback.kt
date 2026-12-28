@@ -114,8 +114,13 @@ object Playback {
         }
     }
 
+    private var lastStart = 0L
+
     fun start(ctx: Context, items: List<PlayItem>, index: Int, positionMs: Long) {
         if (items.isEmpty()) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastStart < 1500) return
+        lastStart = now
         PlayQueue.items = items
         PlayQueue.startIndex = index.coerceIn(0, items.size - 1)
         PlayQueue.startPositionMs = positionMs

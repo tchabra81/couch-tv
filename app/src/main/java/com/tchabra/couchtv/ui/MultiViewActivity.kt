@@ -195,6 +195,13 @@ class MultiViewActivity : AppCompatActivity() {
 
         pickGroups.layoutManager = LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
         pickGroups.adapter = groupAdapter
+        pickGroups.viewTreeObserver.addOnGlobalFocusChangeListener { old, new ->
+            if (new == null || new.parent !== pickGroups || old?.parent === pickGroups) return@addOnGlobalFocusChangeListener
+            groupJob?.cancel()
+            if (pickGroups.getChildAdapterPosition(new) != groupIndex) {
+                pickGroups.findViewHolderForAdapterPosition(groupIndex)?.itemView?.requestFocus()
+            }
+        }
         pickGroups.itemAnimator = null
         pickChannels.layoutManager = LinearLayoutManager(this)
         pickChannels.adapter = rowAdapter

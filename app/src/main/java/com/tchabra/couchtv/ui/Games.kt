@@ -50,10 +50,18 @@ class GameAdapter(
     var matches: Map<String, List<GameChannel>> = emptyMap()
         private set
 
+    init {
+        // Games keep their card (and the remote's place) when scores refresh.
+        setHasStableIds(true)
+    }
+
+    override fun getItemId(position: Int): Long = games[position].key.hashCode().toLong()
+
     fun submit(list: List<Game>, found: Map<String, List<GameChannel>>) {
+        val same = list.size == games.size && list.indices.all { list[it].key == games[it].key }
         games = list
         matches = found
-        notifyDataSetChanged()
+        if (same) notifyItemRangeChanged(0, list.size) else notifyDataSetChanged()
     }
 
     class Holder(view: View) : RecyclerView.ViewHolder(view) {

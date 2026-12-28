@@ -178,14 +178,18 @@ class MainActivity : AppCompatActivity() {
 
     fun show(index: Int) {
         if (index == current) return
+        val contentHadFocus = contentFrame.hasFocus()
         screens[current]?.onHidden()
         current = index
         tabs.forEachIndexed { i, v -> v.isSelected = i == index }
+        showTopbar(true)
+        // Removing the old screen would drop focus on the first tab, which then switches sections by itself.
+        if (contentHadFocus) tabs[index].requestFocus()
         val s = screen(index)
         contentFrame.removeAllViews()
         (s.root.parent as? ViewGroup)?.removeView(s.root)
         contentFrame.addView(s.root)
-        showTopbar(true)
+        handler.removeCallbacks(switchToPending)
         s.onShown()
     }
 

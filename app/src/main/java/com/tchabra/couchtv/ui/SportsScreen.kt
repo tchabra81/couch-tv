@@ -254,7 +254,7 @@ class SportsScreen(host: MainActivity) : Screen(host), GameAdapter.Listener {
                 pillJob?.cancel()
                 pillJob = host.lifecycleScope.launch {
                     delay(300)
-                    choosePill(p)
+                    if (pills.hasFocus()) choosePill(p)
                 }
             }
             view.setOnKeyListener { _, keyCode, event ->

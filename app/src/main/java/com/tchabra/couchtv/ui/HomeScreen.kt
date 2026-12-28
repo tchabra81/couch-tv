@@ -170,7 +170,7 @@ class HomeScreen(host: MainActivity) : Screen(host), CardActions, GameAdapter.Li
     }
 
     override fun onGameMenu(game: Game, index: Int) {
-        GameActions.menu(host, game, gameMatches) { gameAdapter.notifyDataSetChanged() }
+        GameActions.menu(host, game, gameMatches) { gameAdapter.refreshInPlace() }
     }
 
     override fun onGameFocus(game: Game, index: Int) {
@@ -423,7 +423,7 @@ class HomeScreen(host: MainActivity) : Screen(host), CardActions, GameAdapter.Li
         if (signature == railSignature) {
             // Same rows; just let live cards pick up what's on now.
             for (i in 0 until railsBox.childCount) {
-                railsBox.getChildAt(i).findViewById<RecyclerView>(R.id.rail_list)?.adapter?.notifyDataSetChanged()
+                railsBox.getChildAt(i).findViewById<RecyclerView>(R.id.rail_list)?.adapter?.refreshInPlace()
             }
             return
         }

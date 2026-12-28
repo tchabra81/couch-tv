@@ -2,6 +2,7 @@ package com.tchabra.couchtv.ui
 
 import android.content.Context
 import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
@@ -38,6 +39,8 @@ object Streams {
             .setLoadControl(load)
             .setTrackSelector(tracks)
             .build()
+            // A stream the server closes reconnects instead of freezing on its last picture.
+            .apply { repeatMode = Player.REPEAT_MODE_ONE }
     }
 
     fun mediaItem(p: PlayItem, fallback: Boolean): MediaItem {

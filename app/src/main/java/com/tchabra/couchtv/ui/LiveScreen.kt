@@ -247,7 +247,7 @@ class LiveScreen(host: MainActivity) : Screen(host) {
                 section = s
                 state.hide()
                 if (s.items.isEmpty()) {
-                    state.message("There are no live channels on this account.")
+                    state.error("No live channels came back from your provider. It may be busy; try again in a minute.") { load(true) }
                     return@launch
                 }
                 buildGroups(s)
@@ -310,7 +310,7 @@ class LiveScreen(host: MainActivity) : Screen(host) {
                 if (isGuide) guideRows.focusRow(focusedPos) else channelList.focusRow(focusedPos)
             }
         } else {
-            channelAdapter.notifyDataSetChanged()
+            channelAdapter.refreshInPlace()
         }
     }
 
@@ -330,7 +330,8 @@ class LiveScreen(host: MainActivity) : Screen(host) {
         groupJob?.cancel()
         groupJob = host.lifecycleScope.launch {
             delay(300)
-            showGroup(index)
+            // Only if the remote is still on the pills, not just passing through after a refresh.
+            if (pills.hasFocus()) showGroup(index)
         }
     }
 
@@ -405,11 +406,11 @@ class LiveScreen(host: MainActivity) : Screen(host) {
                     val w = windowFor(Guide.nowSeconds())
                     if (w != windowStart) {
                         windowStart = w
-                        guideAdapter.notifyDataSetChanged()
+                        guideAdapter.refreshInPlace()
                     }
                     renderTimes()
                 } else {
-                    channelAdapter.notifyDataSetChanged()
+                    channelAdapter.refreshInPlace()
                 }
             }
         }

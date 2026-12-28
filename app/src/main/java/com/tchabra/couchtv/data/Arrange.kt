@@ -37,8 +37,16 @@ object Arrange {
         return if (hiddenIds.isEmpty()) list else list.filter { it.id.toString() !in hiddenIds }
     }
 
-    fun isChannelShown(c: LiveChannel): Boolean =
-        c.id.toString() !in Prefs.hiddenChannelIds() && c.categoryId !in Prefs.hiddenCategories(Kind.LIVE)
+    private var shownAt = -1
+    private var hiddenCatsNow: Set<String> = emptySet()
+
+    fun isChannelShown(c: LiveChannel): Boolean {
+        if (shownAt != Prefs.arrangeVersion) {
+            hiddenCatsNow = Prefs.hiddenCategories(Kind.LIVE)
+            shownAt = Prefs.arrangeVersion
+        }
+        return c.id.toString() !in Prefs.hiddenChannelIds() && c.categoryId !in hiddenCatsNow
+    }
 
     /** Everything in a section except what sits in hidden categories. */
     fun <T> visible(kind: Kind, s: Section<T>, categoryOf: (T) -> String): List<T> {

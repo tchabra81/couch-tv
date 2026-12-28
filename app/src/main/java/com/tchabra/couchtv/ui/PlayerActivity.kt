@@ -16,6 +16,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import android.view.LayoutInflater
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
@@ -150,11 +151,12 @@ class PlayerActivity : AppCompatActivity() {
         player.addListener(listener)
 
         val startPosition = if (isLive) C.TIME_UNSET else PlayQueue.startPositionMs
+        // A live stream that "ends" (the server closed it) reconnects the same channel instead of moving to the next one.
+        if (isLive) player.repeatMode = Player.REPEAT_MODE_ONE
         player.setMediaItems(items.map { mediaItem(it, fallback = false) }, start, startPosition)
         player.prepare()
         player.playWhenReady = true
         if (!isLive && PlayQueue.startPositionMs > 0) toast("Resuming at ${formatDuration(PlayQueue.startPositionMs)}")
-        if (!isLive) handler.postDelayed(progressSaver, 10_000)
         if (isLive) warmScores()
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -174,6 +176,10 @@ class PlayerActivity : AppCompatActivity() {
 
     private val listener = object : Player.Listener {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) {
+                onReconnect()
+                return
+            }
             onItemChanged(reason)
         }
 
@@ -210,6 +216,23 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun describe(error: PlaybackException): String = Streams.describe(error)
+
+    private val reconnects = ArrayDeque<Long>()
+
+    /** The server closed a live stream and it's reconnecting. If that keeps happening, say so instead of looping. */
+    private fun onReconnect() {
+        val now = SystemClock.elapsedRealtime()
+        reconnects.addLast(now)
+        while (reconnects.isNotEmpty() && now - reconnects.first() > 20_000) reconnects.removeFirst()
+        if (reconnects.size >= 4) {
+            reconnects.clear()
+            player.pause()
+            errorView.text = "This channel keeps dropping. Your provider may be busy, or another device may be using your connection." +
+                "\n\n▲ ▼ to try another channel · Back to exit"
+            errorView.isVisible = true
+            showOverlay()
+        }
+    }
 
     private fun onItemChanged(reason: Int) {
         val index = player.currentMediaItemIndex
@@ -657,20 +680,26 @@ class PlayerActivity : AppCompatActivity() {
     override fun onStart() {
         super.onStart()
         if (!::player.isInitialized) return
-        if (player.playbackState == Player.STATE_IDLE) {
+        if (player.playbackState == Player.STATE_IDLE || player.playbackState == Player.STATE_ENDED) {
             if (isLive) player.seekToDefaultPosition()
             player.prepare()
         }
         player.playWhenReady = true
+        if (!isLive) {
+            handler.removeCallbacks(progressSaver)
+            handler.postDelayed(progressSaver, 10_000)
+        }
     }
 
     override fun onStop() {
         super.onStop()
         if (!::player.isInitialized) return
+        handler.removeCallbacks(progressSaver)
         saveProgress(final = true)
         player.playWhenReady = false
-        // Free the stream so the provider's connection limit isn't held while the app is in the background.
-        if (isLive) player.stop()
+        // Free the stream (live or not) so the plan's one connection isn't held while the app is in the background.
+        // stop() keeps the position, so coming back picks up where it was.
+        player.stop()
     }
 
     override fun onDestroy() {

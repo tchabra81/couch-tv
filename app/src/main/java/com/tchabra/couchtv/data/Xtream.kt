@@ -211,7 +211,9 @@ object Xtream {
     }
 
     fun loadLive(ctx: Context, acc: Account, force: Boolean): Section<LiveChannel> {
-        val categories = parseCategories(download(ctx, acc, "live_categories", "get_live_categories", force))
+        val catFile = download(ctx, acc, "live_categories", "get_live_categories", force)
+        val categories = parseCategories(catFile)
+        if (categories.isEmpty()) catFile.delete()
         val items = ArrayList<LiveChannel>()
         val streams = download(ctx, acc, "live_streams", "get_live_streams", force)
         forEachObject(streams, setOf("num", "name", "stream_id", "stream_icon", "epg_channel_id", "category_id")) { m ->
@@ -227,11 +229,15 @@ object Xtream {
                 )
             )
         }
+        // An empty answer (provider busy, or an error page) is tried again next time instead of kept for 12 hours.
+        if (items.isEmpty()) streams.delete()
         return buildSection(categories, items) { it.categoryId }
     }
 
     fun loadMovies(ctx: Context, acc: Account, force: Boolean): Section<Movie> {
-        val categories = parseCategories(download(ctx, acc, "vod_categories", "get_vod_categories", force))
+        val catFile = download(ctx, acc, "vod_categories", "get_vod_categories", force)
+        val categories = parseCategories(catFile)
+        if (categories.isEmpty()) catFile.delete()
         val items = ArrayList<Movie>()
         val streams = download(ctx, acc, "vod_streams", "get_vod_streams", force)
         val wanted = setOf("name", "stream_id", "stream_icon", "category_id", "container_extension", "rating", "added", "year", "releaseDate", "release_date")
@@ -250,6 +256,8 @@ object Xtream {
                 )
             )
         }
+        // An empty answer (provider busy, or an error page) is tried again next time instead of kept for 12 hours.
+        if (items.isEmpty()) streams.delete()
         return buildSection(categories, items) { it.categoryId }
     }
 
@@ -264,7 +272,9 @@ object Xtream {
     }
 
     fun loadSeries(ctx: Context, acc: Account, force: Boolean): Section<Show> {
-        val categories = parseCategories(download(ctx, acc, "series_categories", "get_series_categories", force))
+        val catFile = download(ctx, acc, "series_categories", "get_series_categories", force)
+        val categories = parseCategories(catFile)
+        if (categories.isEmpty()) catFile.delete()
         val items = ArrayList<Show>()
         val streams = download(ctx, acc, "series", "get_series", force)
         val wanted = setOf("name", "series_id", "cover", "category_id", "rating", "last_modified", "plot", "genre", "releaseDate", "backdrop_path")
@@ -285,6 +295,8 @@ object Xtream {
                 )
             )
         }
+        // An empty answer (provider busy, or an error page) is tried again next time instead of kept for 12 hours.
+        if (items.isEmpty()) streams.delete()
         return buildSection(categories, items) { it.categoryId }
     }
 

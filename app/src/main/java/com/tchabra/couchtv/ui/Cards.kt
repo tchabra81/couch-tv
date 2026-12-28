@@ -86,9 +86,11 @@ class CardAdapter(
         private set
 
     fun submit(rail: Rail?, list: List<Card>) {
+        val same = list.size == cards.size && list.indices.all { list[it].item.key == cards[it].item.key }
         this.rail = rail
         cards = list
-        notifyDataSetChanged()
+        // Same cards: re-bind them where they are, so the remote stays on its card.
+        if (same) notifyItemRangeChanged(0, list.size) else notifyDataSetChanged()
     }
 
     class Holder(view: View) : RecyclerView.ViewHolder(view) {
@@ -309,6 +311,9 @@ class RailAdapter(
         list.focusRail(row, spot.second)
     }
 }
+
+/** Re-binds every row without removing any, so focus stays where the remote is. */
+fun RecyclerView.Adapter<*>.refreshInPlace() = notifyItemRangeChanged(0, itemCount)
 
 /** Focus a card in one row of a [RailAdapter] list. */
 fun RecyclerView.focusRail(rail: Int, card: Int) {
