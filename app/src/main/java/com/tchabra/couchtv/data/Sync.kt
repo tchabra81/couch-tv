@@ -25,7 +25,7 @@ import java.security.SecureRandom
  * newest version of each setting and sends the result back. Provider logins are never synced.
  */
 object Sync {
-    private const val URL = "https://couch-tv-sync.netlify.app/api/sync"
+    private const val URL = "https://couch-tv-sync.ty-chabra.workers.dev/"
     private const val ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
     private val FIELDS = listOf("favorites", "recent", "watched", "hiddenCats", "orderCats", "hiddenChannels", "sort", "teams", "leagues")
     private val CAT_KINDS = listOf("LIVE", "MOVIE", "SERIES")

@@ -2,7 +2,7 @@
 // shares a sync code. The service merges by "newest change wins".
 import * as S from "./store"
 
-export const SYNC_URL = "https://couch-tv-sync.netlify.app/api/sync"
+export const SYNC_URL = "https://couch-tv-sync.ty-chabra.workers.dev/"
 const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
 export interface SyncInfo { code: string | null; lastAt: number; error: string | null }
