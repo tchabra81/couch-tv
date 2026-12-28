@@ -1,0 +1,32 @@
+{
+  "name": "couch-tv-desktop",
+  "productName": "Couch TV",
+  "version": "1.0.0",
+  "description": "Couch TV for Windows",
+  "author": "Ty",
+  "private": true,
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win --publish never"
+  },
+  "devDependencies": {
+    "electron": "^33.2.1",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.tchabra.couchtv",
+    "productName": "Couch TV",
+    "files": ["main.js", "web/**"],
+    "directories": { "output": "release", "buildResources": "build" },
+    "win": { "target": [{ "target": "nsis", "arch": ["x64"] }], "icon": "build/icon.ico" },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "artifactName": "CouchTV-Setup.exe",
+      "shortcutName": "Couch TV",
+      "createDesktopShortcut": true,
+      "deleteAppDataOnUninstall": false
+    }
+  }
+}

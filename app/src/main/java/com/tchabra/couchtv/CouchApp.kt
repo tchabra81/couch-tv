@@ -7,5 +7,6 @@ class CouchApp : Application() {
     override fun onCreate() {
         super.onCreate()
         Prefs.init(this)
+        com.tchabra.couchtv.data.Sync.init()
     }
 }

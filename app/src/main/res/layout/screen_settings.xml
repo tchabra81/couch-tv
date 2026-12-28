@@ -74,6 +74,11 @@
                     android:text="Switch or edit profiles" />
 
                 <TextView
+                    android:id="@+id/set_sync"
+                    style="@style/Btn"
+                    android:layout_marginTop="10dp" />
+
+                <TextView
                     android:id="@+id/set_edit_live"
                     style="@style/Btn"
                     android:layout_marginTop="10dp"

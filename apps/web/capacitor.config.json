@@ -1,0 +1,7 @@
+{
+  "appId": "com.tchabra.couchtv",
+  "appName": "Couch TV",
+  "webDir": "dist",
+  "ios": { "contentInset": "never", "allowsLinkPreview": false },
+  "plugins": { "CapacitorHttp": { "enabled": true } }
+}

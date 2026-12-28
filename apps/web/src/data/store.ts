@@ -1,0 +1,318 @@
+// Everything the app remembers on this device. Per-profile fields carry the time they last
+// changed, so sync can keep the newest version from any device.
+import type { Account, Kind, SavedItem } from "./types"
+import { keyOf } from "./types"
+
+export interface Profile { id: string; name: string; color: number }
+export interface Stamped<T> { t: number; v: T }
+export interface Progress { t: number; pos?: number; dur?: number; item?: SavedItem; del?: boolean }
+
+export const MAIN = "main"
+
+const ls = window.localStorage
+const read = <T>(k: string, fallback: T): T => {
+  try {
+    const raw = ls.getItem(k)
+    return raw === null ? fallback : (JSON.parse(raw) as T)
+  } catch {
+    return fallback
+  }
+}
+const write = (k: string, v: unknown) => ls.setItem(k, JSON.stringify(v))
+
+// ---- change notifications ----
+
+type Listener = () => void
+const listeners = new Set<Listener>()
+let version = 0
+export const storeVersion = () => version
+export function subscribe(fn: Listener): () => void {
+  listeners.add(fn)
+  return () => listeners.delete(fn)
+}
+let notifyQueued = false
+function changed(syncable = true) {
+  version++
+  if (syncable) onLocalChange?.()
+  if (notifyQueued) return
+  notifyQueued = true
+  queueMicrotask(() => {
+    notifyQueued = false
+    listeners.forEach((l) => l())
+  })
+}
+let onLocalChange: (() => void) | null = null
+export function setChangeHook(fn: () => void) {
+  onLocalChange = fn
+}
+
+// ---- account and device settings ----
+
+export const account = {
+  get: (): Account | null => read<Account | null>("acct", null),
+  set: (a: Account | null) => {
+    if (a) write("acct", a)
+    else ls.removeItem("acct")
+    changed(false)
+  },
+}
+
+export interface DeviceSettings { format: "m3u8" | "ts"; preview: "sound" | "muted" | "off"; maxConnections: number }
+export const settings = {
+  get: (): DeviceSettings => ({ format: "m3u8", preview: "sound", maxConnections: 0, ...read<Partial<DeviceSettings>>("settings", {}) }),
+  set: (patch: Partial<DeviceSettings>) => {
+    write("settings", { ...settings.get(), ...patch })
+    changed(false)
+  },
+}
+
+// ---- profiles ----
+
+const DEFAULT_PROFILES: Stamped<Profile[]> = { t: 0, v: [{ id: MAIN, name: "Ty", color: 0 }] }
+
+export function profilesStamped(): Stamped<Profile[]> {
+  const p = read<Stamped<Profile[]> | null>("profiles", null)
+  return p && Array.isArray(p.v) && p.v.length ? p : DEFAULT_PROFILES
+}
+export const profiles = (): Profile[] => profilesStamped().v
+export const deletedProfiles = (): Record<string, number> => read("deleted", {})
+
+export function currentProfileId(): string {
+  const id = ls.getItem("profile") ?? MAIN
+  const all = profiles()
+  return all.some((p) => p.id === id) ? id : all[0].id
+}
+export const currentProfile = (): Profile => profiles().find((p) => p.id === currentProfileId()) ?? profiles()[0]
+
+export function switchProfile(id: string) {
+  ls.setItem("profile", id)
+  changed(false)
+}
+
+function saveProfiles(list: Profile[]) {
+  write("profiles", { t: Date.now(), v: list })
+  changed()
+}
+
+export function addProfile(name: string): Profile {
+  const all = profiles()
+  const used = new Set(all.map((p) => p.color))
+  const color = [0, 1, 2, 3, 4, 5, 6, 7].find((c) => !used.has(c)) ?? all.length % 8
+  const p = { id: "p" + Date.now().toString(36), name: name.trim() || `Profile ${all.length + 1}`, color }
+  saveProfiles([...all, p])
+  return p
+}
+export const renameProfile = (id: string, name: string) =>
+  saveProfiles(profiles().map((p) => (p.id === id ? { ...p, name: name.trim() || p.name } : p)))
+export const recolorProfile = (id: string, color: number) => saveProfiles(profiles().map((p) => (p.id === id ? { ...p, color } : p)))
+
+export function deleteProfile(id: string): boolean {
+  const all = profiles()
+  if (all.length <= 1) return false
+  const del = deletedProfiles()
+  del[id] = Date.now()
+  write("deleted", del)
+  for (let i = ls.length - 1; i >= 0; i--) {
+    const k = ls.key(i)
+    if (k && k.startsWith(`p.${id}.`)) ls.removeItem(k)
+  }
+  saveProfiles(all.filter((p) => p.id !== id))
+  if (ls.getItem("profile") === id) switchProfile(profiles()[0].id)
+  return true
+}
+
+// ---- per-profile fields ----
+
+export type Field =
+  | "favorites" | "recent" | "watched" | "hiddenCats" | "orderCats" | "hiddenChannels" | "sort" | "teams" | "leagues"
+
+export const FIELDS: Field[] = ["favorites", "recent", "watched", "hiddenCats", "orderCats", "hiddenChannels", "sort", "teams", "leagues"]
+
+const fk = (field: string, profile = currentProfileId()) => `p.${profile}.${field}`
+
+export function stamped<T>(field: Field, fallback: T, profile = currentProfileId()): Stamped<T> {
+  return read<Stamped<T>>(fk(field, profile), { t: 0, v: fallback })
+}
+export const getField = <T>(field: Field, fallback: T): T => stamped(field, fallback).v
+export function setField<T>(field: Field, v: T) {
+  write(fk(field), { t: Date.now(), v })
+  changed()
+}
+
+// Used by sync: write what another device sent without re-stamping it.
+export function putStamped(profile: string, field: string, value: unknown) {
+  write(fk(field, profile), value)
+}
+export function readRaw(profile: string, field: string): unknown {
+  return read(fk(field, profile), undefined)
+}
+export function adoptProfiles(p: Stamped<Profile[]> | undefined, deleted: Record<string, number> | undefined) {
+  if (p && p.v?.length && p.t >= profilesStamped().t) write("profiles", p)
+  if (deleted) write("deleted", deleted)
+}
+export function notifyRemote() {
+  changed(false)
+}
+
+// ---- favorites ----
+
+export const favorites = (): SavedItem[] => getField<SavedItem[]>("favorites", [])
+export const favoritesOf = (kind: Kind) => favorites().filter((f) => f.kind === kind)
+export const isFavorite = (key: string) => favorites().some((f) => keyOf(f) === key)
+
+/** Returns true if it's now a favorite. */
+export function toggleFavorite(item: SavedItem): boolean {
+  const list = favorites()
+  const i = list.findIndex((f) => keyOf(f) === keyOf(item))
+  if (i >= 0) list.splice(i, 1)
+  else list.unshift(item)
+  setField("favorites", list)
+  return i < 0
+}
+
+export function setFavoriteOrder(kind: Kind, keys: string[]) {
+  const list = favorites()
+  const byKey = new Map(list.map((f) => [keyOf(f), f]))
+  const ordered = [...keys.map((k) => byKey.get(k)).filter(Boolean) as SavedItem[], ...list.filter((f) => f.kind === kind && !keys.includes(keyOf(f)))]
+  let i = 0
+  setField("favorites", list.map((f) => (f.kind === kind ? ordered[i++] : f)))
+}
+
+// ---- recently watched channels ----
+
+export const recentChannels = (): SavedItem[] => getField<SavedItem[]>("recent", [])
+export function addRecentChannel(item: SavedItem) {
+  const list = recentChannels().filter((r) => keyOf(r) !== keyOf(item))
+  list.unshift(item)
+  setField("recent", list.slice(0, 24))
+}
+
+// ---- resume points, watched ----
+
+const progressKey = () => fk("progress")
+export const progressMap = (profile = currentProfileId()): Record<string, Progress> => read(fk("progress", profile), {})
+export function putProgressMap(profile: string, map: Record<string, Progress>) {
+  write(fk("progress", profile), map)
+}
+
+export function progressOf(key: string): { pos: number; dur: number } | null {
+  const p = progressMap()[key]
+  return p && !p.del && p.dur ? { pos: p.pos ?? 0, dur: p.dur } : null
+}
+
+export function saveProgress(item: SavedItem, pos: number, dur: number) {
+  if (!dur || dur <= 0) return
+  const map = progressMap()
+  const key = keyOf(item)
+  const nearEnd = pos >= dur * 0.95 || (dur > 600_000 && dur - pos < 90_000)
+  if (nearEnd) markWatched(key)
+  if (nearEnd || pos < 20_000) {
+    if (map[key] && !map[key].del) map[key] = { t: Date.now(), del: true }
+  } else {
+    map[key] = { t: Date.now(), pos, dur, item }
+  }
+  const keys = Object.keys(map).sort((a, b) => map[b].t - map[a].t)
+  keys.slice(60).forEach((k) => delete map[k])
+  write(progressKey(), map)
+  changed()
+}
+
+export function removeProgress(key: string) {
+  const map = progressMap()
+  map[key] = { t: Date.now(), del: true }
+  write(progressKey(), map)
+  changed()
+}
+
+export function continueWatching(): { item: SavedItem; pos: number; dur: number }[] {
+  return Object.values(progressMap())
+    .filter((p) => !p.del && p.item && p.dur)
+    .sort((a, b) => b.t - a.t)
+    .map((p) => ({ item: p.item!, pos: p.pos ?? 0, dur: p.dur! }))
+}
+
+export const isWatched = (key: string) => getField<string[]>("watched", []).includes(key)
+export function markWatched(key: string) {
+  const list = getField<string[]>("watched", [])
+  if (list.includes(key)) return
+  list.push(key)
+  setField("watched", list.slice(-3000))
+}
+
+export function clearHistory() {
+  const map = progressMap()
+  for (const k of Object.keys(map)) map[k] = { t: Date.now(), del: true }
+  write(progressKey(), map)
+  setField("recent", [])
+}
+
+// ---- hidden and reordered categories, hidden channels ----
+
+type PerKind = Partial<Record<Kind, string[]>>
+
+export const hiddenCategories = (kind: Kind): string[] => getField<PerKind>("hiddenCats", {})[kind] ?? []
+export function setCategoryHidden(kind: Kind, id: string, hidden: boolean) {
+  const all = getField<PerKind>("hiddenCats", {})
+  const set = new Set(all[kind] ?? [])
+  if (hidden) set.add(id)
+  else set.delete(id)
+  all[kind] = [...set]
+  setField("hiddenCats", all)
+}
+export const categoryOrder = (kind: Kind): string[] => getField<PerKind>("orderCats", {})[kind] ?? []
+export function setCategoryOrder(kind: Kind, ids: string[]) {
+  const all = getField<PerKind>("orderCats", {})
+  all[kind] = ids
+  setField("orderCats", all)
+}
+export function resetCategories(kind: Kind) {
+  const h = getField<PerKind>("hiddenCats", {})
+  delete h[kind]
+  const o = getField<PerKind>("orderCats", {})
+  delete o[kind]
+  write(fk("hiddenCats"), { t: Date.now(), v: h })
+  setField("orderCats", o)
+}
+
+export const hiddenChannels = (): SavedItem[] => getField<SavedItem[]>("hiddenChannels", [])
+export const hiddenChannelIds = (): Set<string> => new Set(hiddenChannels().map((c) => c.id))
+export function hideChannel(item: SavedItem) {
+  const list = hiddenChannels().filter((c) => keyOf(c) !== keyOf(item))
+  list.unshift(item)
+  setField("hiddenChannels", list)
+  if (isFavorite(keyOf(item))) toggleFavorite(item)
+}
+export const unhideChannels = (keys: string[]) => setField("hiddenChannels", hiddenChannels().filter((c) => !keys.includes(keyOf(c))))
+
+// ---- sorting ----
+
+export type SortMode = "added" | "az" | "rating" | "year"
+type SortPrefs = Partial<Record<string, string | boolean>>
+export const sortMode = (kind: Kind): SortMode => (getField<SortPrefs>("sort", {})[kind] as SortMode) ?? "added"
+export function setSortMode(kind: Kind, mode: SortMode) {
+  setField("sort", { ...getField<SortPrefs>("sort", {}), [kind]: mode })
+}
+export const hideWatched = (kind: Kind): boolean => getField<SortPrefs>("sort", {})[`hideWatched${kind}`] === true
+export function setHideWatched(kind: Kind, hide: boolean) {
+  setField("sort", { ...getField<SortPrefs>("sort", {}), [`hideWatched${kind}`]: hide })
+}
+
+// ---- sports ----
+
+export const DEFAULT_LEAGUES = ["nfl", "cfb", "nba", "cbb", "nhl", "mlb"]
+export const leagues = (): string[] => getField<string[] | null>("leagues", null) ?? DEFAULT_LEAGUES
+export const setLeagues = (ids: string[]) => setField("leagues", ids)
+export interface Team { key: string; name: string }
+export const myTeams = (): Team[] => getField<Team[]>("teams", [])
+export const isMyTeam = (key: string) => myTeams().some((t) => t.key === key)
+export function toggleTeam(key: string, name: string): boolean {
+  const list = myTeams()
+  const has = list.some((t) => t.key === key)
+  setField("teams", has ? list.filter((t) => t.key !== key) : [...list, { key, name }])
+  return !has
+}
+export const localCity = (): string => ls.getItem("localCity") ?? "Chicago"
+export function setLocalCity(city: string) {
+  ls.setItem("localCity", city.trim())
+  changed(false)
+}

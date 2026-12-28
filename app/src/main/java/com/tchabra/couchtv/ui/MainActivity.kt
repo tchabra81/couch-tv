@@ -160,10 +160,13 @@ class MainActivity : AppCompatActivity() {
         handler.post(tickClock)
         renderProfile()
         screens[current]?.onResume()
+        com.tchabra.couchtv.data.Sync.onApplied = { renderProfile() }
+        com.tchabra.couchtv.data.Sync.resume()
     }
 
     override fun onPause() {
         super.onPause()
+        com.tchabra.couchtv.data.Sync.pause()
         handler.removeCallbacks(tickClock)
         screens[current]?.onPause()
     }

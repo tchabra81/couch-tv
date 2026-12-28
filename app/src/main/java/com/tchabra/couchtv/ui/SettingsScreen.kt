@@ -11,6 +11,7 @@ import com.tchabra.couchtv.data.Guide
 import com.tchabra.couchtv.data.Library
 import com.tchabra.couchtv.data.Prefs
 import com.tchabra.couchtv.data.Sports
+import com.tchabra.couchtv.data.Sync
 import com.tchabra.couchtv.data.Kind
 import com.tchabra.couchtv.data.Xtream
 import com.tchabra.couchtv.util.formatDate
@@ -33,6 +34,7 @@ class SettingsScreen(host: MainActivity) : Screen(host) {
     private val hiddenButton: TextView = root.findViewById(R.id.set_hidden)
     private val cityButton: TextView = root.findViewById(R.id.set_city)
     private val teamsButton: TextView = root.findViewById(R.id.set_teams)
+    private val syncButton: TextView = root.findViewById(R.id.set_sync)
 
     init {
         root.findViewById<TextView>(R.id.set_version).text = "Couch TV ${BuildConfig.VERSION_NAME}"
@@ -63,6 +65,7 @@ class SettingsScreen(host: MainActivity) : Screen(host) {
         cityButton.setOnClickListener { askCity() }
         root.findViewById<View>(R.id.set_leagues).setOnClickListener { chooseLeagues() }
         teamsButton.setOnClickListener { manageTeams() }
+        syncButton.setOnClickListener { manageSync() }
         refreshButton.setOnClickListener {
             Xtream.clearCache(host)
             Library.clear()
@@ -110,11 +113,73 @@ class SettingsScreen(host: MainActivity) : Screen(host) {
         cityButton.text = "Local channels for games: ${Prefs.localCity.ifBlank { "any city" }}"
         val teams = Prefs.myTeams().size
         teamsButton.text = if (teams == 0) "My teams: none yet" else "My teams: $teams"
+        syncButton.text = Sync.code?.let { "Sync: on · code ${Sync.format(it)}" } ?: "Sync with iPhone and computer: off"
         previewButton.text = when (Prefs.previewMode) {
             "muted" -> "Live TV preview: on, muted"
             "off" -> "Live TV preview: off"
             else -> "Live TV preview: on, with sound"
         }
+    }
+
+    private fun manageSync() {
+        val code = Sync.code
+        if (code == null) {
+            AlertDialog.Builder(host)
+                .setTitle("Sync with iPhone and computer")
+                .setMessage("Keeps profiles, favorites, My List and Continue watching the same on every device. Your provider login stays on each device.")
+                .setPositiveButton("Turn on (new code)") { _, _ ->
+                    Sync.setCode(Sync.newCode())
+                    renderButtons()
+                    manageSync()
+                }
+                .setNeutralButton("I have a code") { _, _ -> askSyncCode() }
+                .setNegativeButton("Cancel", null)
+                .show()
+            return
+        }
+        val last = Sync.lastSyncedAt
+        val status = Sync.lastError?.let { "Last try failed: $it" }
+            ?: if (last == 0L) "Syncing…" else "Last synced ${android.text.format.DateUtils.getRelativeTimeSpanString(last)}"
+        AlertDialog.Builder(host)
+            .setTitle("Sync code: ${Sync.format(code)}")
+            .setMessage("Enter this code on your iPhone and computer, in Settings → Sync → I have a code.\n\n$status")
+            .setPositiveButton("Sync now") { _, _ ->
+                host.lifecycleScope.launch {
+                    val ok = Sync.syncNow()
+                    host.toast(if (ok) "Synced" else "Couldn't sync: ${Sync.lastError}")
+                    renderButtons()
+                }
+            }
+            .setNeutralButton("Turn off on this TV") { _, _ ->
+                Sync.setCode(null)
+                renderButtons()
+            }
+            .setNegativeButton("Close", null)
+            .show()
+    }
+
+    private fun askSyncCode() {
+        val input = android.widget.EditText(host).apply {
+            hint = "XXXX-XXXX-XX"
+            isSingleLine = true
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
+            setPadding(host.dp(20), host.dp(12), host.dp(20), host.dp(12))
+        }
+        AlertDialog.Builder(host)
+            .setTitle("Enter the sync code from your other device")
+            .setView(input)
+            .setPositiveButton("Connect") { _, _ ->
+                val c = Sync.clean(input.text.toString())
+                if (!Sync.isValid(c)) {
+                    host.toast("That code doesn't look right. It's 10 letters and numbers.")
+                } else {
+                    Sync.setCode(c)
+                    host.toast("Connected. Syncing now…")
+                    renderButtons()
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     private fun loadAccount() {

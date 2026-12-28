@@ -35,6 +35,43 @@ object Prefs {
         }
     }
 
+    // ---- Sync bookkeeping: when each synced field last changed on this TV ----
+
+    internal val store: SharedPreferences get() = sp
+
+    /** Called after anything that syncs changes, so Sync can send it a few seconds later. */
+    var onLocalChange: (() -> Unit)? = null
+
+    /** The storage key for one profile's setting; [x] marks settings added with profiles. */
+    internal fun keyFor(profile: String, name: String, x: Boolean): String =
+        if (profile == MAIN_PROFILE) (if (x) "x.$name" else name) else "p.$profile.$name"
+
+    internal fun stampOf(profile: String, field: String): Long = sp.getLong("sync.t.$profile.$field", 0L)
+
+    internal fun setStamp(profile: String, field: String, t: Long) {
+        sp.edit().putLong("sync.t.$profile.$field", t).apply()
+    }
+
+    private fun touch(vararg fields: String) {
+        val now = System.currentTimeMillis()
+        if (fields.isNotEmpty()) {
+            val e = sp.edit()
+            fields.forEach { e.putLong("sync.t.$currentProfileId.$it", now) }
+            e.apply()
+        }
+        onLocalChange?.invoke()
+    }
+
+    internal fun refreshAfterSync() = clearCaches()
+
+    /** Writes the profile list exactly as another device sent it. */
+    internal fun adoptProfiles(list: List<Profile>, t: Long) {
+        val arr = JSONArray()
+        list.forEach { arr.put(JSONObject().put("id", it.id).put("name", it.name).put("color", it.color)) }
+        sp.edit().putString("profiles", arr.toString()).putLong("sync.t.profiles", t).apply()
+        clearCaches()
+    }
+
     var account: Account?
         get() {
             val server = sp.getString("server", null) ?: return null
@@ -104,6 +141,7 @@ object Prefs {
         writeList(pk(KEY_FAVORITES), list)
         favoritesCache = null
         favoriteKeysCache = null
+        touch("favorites")
         return added
     }
 
@@ -116,6 +154,7 @@ object Prefs {
         list.removeAll { it.key == item.key }
         list.add(0, item)
         writeList(pk(KEY_RECENT_LIVE), list.take(24))
+        touch("recent")
     }
 
     // ---- Resume positions for movies and episodes ----
@@ -130,6 +169,7 @@ object Prefs {
     /** (positionMs, durationMs) or null. */
     fun progressOf(key: String): Pair<Long, Long>? {
         val o = progressRoot().optJSONObject(key) ?: return null
+        if (o.optBoolean("del")) return null
         return o.optLong("pos") to o.optLong("dur")
     }
 
@@ -139,7 +179,9 @@ object Prefs {
         val nearEnd = posMs >= durMs * 0.95 || (durMs > 600_000 && durMs - posMs < 90_000)
         if (nearEnd) markWatched(item.key)
         if (nearEnd || posMs < 20_000) {
-            root.remove(item.key)
+            // A marker instead of a plain delete, so other devices drop it too.
+            val had = root.optJSONObject(item.key)
+            if (had != null && !had.optBoolean("del")) root.put(item.key, tombstone())
         } else {
             root.put(
                 item.key,
@@ -150,18 +192,22 @@ object Prefs {
                     .put("item", item.toJson())
             )
         }
-        if (root.length() > 40) {
+        if (root.length() > 60) {
             val keys = root.keys().asSequence().toList()
                 .sortedBy { root.optJSONObject(it)?.optLong("t") ?: 0L }
-            keys.take(root.length() - 40).forEach { root.remove(it) }
+            keys.take(root.length() - 60).forEach { root.remove(it) }
         }
         sp.edit().putString(pk(KEY_PROGRESS), root.toString()).apply()
+        touch()
     }
+
+    private fun tombstone() = JSONObject().put("t", System.currentTimeMillis()).put("del", true)
 
     fun removeProgress(key: String) {
         val root = progressRoot()
-        root.remove(key)
+        root.put(key, tombstone())
         sp.edit().putString(pk(KEY_PROGRESS), root.toString()).apply()
+        touch()
     }
 
     data class Resume(val item: SavedItem, val posMs: Long, val durMs: Long)
@@ -178,7 +224,10 @@ object Prefs {
     }
 
     fun clearHistory() {
-        sp.edit().remove(pk(KEY_PROGRESS)).remove(pk(KEY_RECENT_LIVE)).remove(pk(KEY_WATCHED)).apply()
+        val root = progressRoot()
+        root.keys().asSequence().toList().forEach { root.put(it, tombstone()) }
+        sp.edit().putString(pk(KEY_PROGRESS), root.toString()).remove(pk(KEY_RECENT_LIVE)).apply()
+        touch("recent")
     }
 
     // ---- Watched movies and episodes ----
@@ -191,6 +240,7 @@ object Prefs {
             // Keep the set from growing without bound.
             val trimmed = if (set.size > 2000) set.toList().takeLast(1500).toHashSet() else set
             sp.edit().putStringSet(pk(KEY_WATCHED), trimmed).apply()
+            touch("watched")
         }
     }
 
@@ -212,6 +262,7 @@ object Prefs {
         favoritesCache = null
         favoriteKeysCache = null
         arrangeVersion++
+        touch("favorites")
         return true
     }
 
@@ -225,6 +276,7 @@ object Prefs {
         favoritesCache = null
         favoriteKeysCache = null
         arrangeVersion++
+        touch("favorites")
     }
 
     // ---- Profiles ----
@@ -252,8 +304,9 @@ object Prefs {
     private fun saveProfiles(list: List<Profile>) {
         val arr = JSONArray()
         list.forEach { arr.put(JSONObject().put("id", it.id).put("name", it.name).put("color", it.color)) }
-        sp.edit().putString("profiles", arr.toString()).apply()
+        sp.edit().putString("profiles", arr.toString()).putLong("sync.t.profiles", System.currentTimeMillis()).apply()
         profileIdCache = null
+        onLocalChange?.invoke()
     }
 
     private var profileIdCache: String? = null
@@ -295,6 +348,8 @@ object Prefs {
         val all = profiles()
         if (all.size <= 1 || all.none { it.id == id }) return false
         val e = sp.edit()
+        val deleted = try { JSONObject(sp.getString("sync.deleted", null) ?: "{}") } catch (x: Exception) { JSONObject() }
+        e.putString("sync.deleted", deleted.put(id, System.currentTimeMillis()).toString())
         if (id == MAIN_PROFILE) {
             listOf(KEY_FAVORITES, KEY_RECENT_LIVE, KEY_PROGRESS, KEY_WATCHED).forEach { e.remove(it) }
             sp.all.keys.filter { it.startsWith("x.") }.forEach { e.remove(it) }
@@ -330,6 +385,7 @@ object Prefs {
         if (hidden) set.add(id) else set.remove(id)
         sp.edit().putStringSet(xk("hide_cat_${kind.name}"), set).apply()
         arrangeVersion++
+        touch("hiddenCats")
     }
 
     fun categoryOrder(kind: Kind): List<String> {
@@ -347,11 +403,13 @@ object Prefs {
         ids.forEach { arr.put(it) }
         sp.edit().putString(xk("order_cat_${kind.name}"), arr.toString()).apply()
         arrangeVersion++
+        touch("orderCats")
     }
 
     fun resetCategories(kind: Kind) {
         sp.edit().remove(xk("hide_cat_${kind.name}")).remove(xk("order_cat_${kind.name}")).apply()
         arrangeVersion++
+        touch("hiddenCats", "orderCats")
     }
 
     // ---- Hidden channels ----
@@ -369,12 +427,14 @@ object Prefs {
         if (isFavorite(item.key)) toggleFavorite(item)
         hiddenChannelCache = null
         arrangeVersion++
+        touch("hiddenChannels")
     }
 
     fun unhideChannels(keys: Collection<String>) {
         writeList(xk("hidden_channels"), readList(xk("hidden_channels")).filter { it.key !in keys })
         hiddenChannelCache = null
         arrangeVersion++
+        touch("hiddenChannels")
     }
 
     // ---- Sorting Movies and Shows ----
@@ -385,6 +445,7 @@ object Prefs {
     fun setSortMode(kind: Kind, mode: String) {
         sp.edit().putString(xk("sort_${kind.name}"), mode).apply()
         arrangeVersion++
+        touch("sort")
     }
 
     fun hideWatched(kind: Kind): Boolean = sp.getBoolean(xk("hide_watched_${kind.name}"), false)
@@ -392,6 +453,7 @@ object Prefs {
     fun setHideWatched(kind: Kind, hide: Boolean) {
         sp.edit().putBoolean(xk("hide_watched_${kind.name}"), hide).apply()
         arrangeVersion++
+        touch("sort")
     }
 
     // ---- Sports ----
@@ -402,6 +464,7 @@ object Prefs {
 
     fun setLeagues(ids: Set<String>) {
         sp.edit().putStringSet(xk("leagues"), HashSet(ids)).apply()
+        touch("leagues")
     }
 
     /** Followed teams as "league:teamId" with a display name, e.g. ("nfl:23", "Pittsburgh Steelers"). */
@@ -427,6 +490,7 @@ object Prefs {
         val arr = JSONArray()
         list.forEach { arr.put(JSONObject().put("key", it.first).put("name", it.second)) }
         sp.edit().putString(xk("teams"), arr.toString()).apply()
+        touch("teams")
         return !followed
     }
 

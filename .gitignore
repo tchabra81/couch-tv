@@ -8,3 +8,7 @@ local.properties
 captures/
 app/release.keystore
 *.apk
+
+# Windows and iPhone apps
+!apps/desktop/build/
+__pycache__/

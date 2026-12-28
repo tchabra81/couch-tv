@@ -3,6 +3,8 @@ name: Build APK
 on:
   push:
     branches: [main]
+    # The Windows and iPhone apps, the sync service and artwork have their own builds.
+    paths-ignore: ["apps/**", "sync/**", "art/**", ".github/workflows/apps.yml", "**.md"]
   workflow_dispatch:
 
 permissions:
