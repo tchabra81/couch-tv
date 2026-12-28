@@ -646,12 +646,12 @@ class PlayerActivity : AppCompatActivity() {
         finish()
     }
 
-    private fun saveProgress() {
+    private fun saveProgress(final: Boolean = false) {
         if (isLive || !::player.isInitialized) return
         val item = items.getOrNull(player.currentMediaItemIndex) ?: return
         val duration = player.duration
         if (duration == C.TIME_UNSET || duration <= 0) return
-        Prefs.saveProgress(item.saved, player.currentPosition, duration)
+        Prefs.saveProgress(item.saved, player.currentPosition, duration, final)
     }
 
     override fun onStart() {
@@ -667,7 +667,7 @@ class PlayerActivity : AppCompatActivity() {
     override fun onStop() {
         super.onStop()
         if (!::player.isInitialized) return
-        saveProgress()
+        saveProgress(final = true)
         player.playWhenReady = false
         // Free the stream so the provider's connection limit isn't held while the app is in the background.
         if (isLive) player.stop()
@@ -676,7 +676,7 @@ class PlayerActivity : AppCompatActivity() {
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
         if (::player.isInitialized) {
-            saveProgress()
+            saveProgress(final = true)
             player.release()
         }
         super.onDestroy()

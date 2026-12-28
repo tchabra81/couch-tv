@@ -39,7 +39,16 @@ function mergeProgress(a = {}, b = {}) {
   return out
 }
 
-function mergeProfile(a = {}, b = {}) {
+// On a device's first sync with a code, lists are combined instead of the newer one replacing the other.
+const itemKey = (x) => (x && typeof x === "object" ? (x.key ?? `${x.kind}:${x.id}`) : String(x))
+const JOIN_UNION = new Set(["favorites", "hiddenChannels", "teams", "recent"])
+function unionList(x, y) {
+  const seen = new Set()
+  const v = [...(Array.isArray(y.v) ? y.v : []), ...(Array.isArray(x.v) ? x.v : [])].filter((it) => !seen.has(itemKey(it)) && seen.add(itemKey(it)))
+  return { t: Math.max(x.t, y.t) + 1, v }
+}
+
+function mergeProfile(a = {}, b = {}, join = false) {
   const out = {}
   for (const f of new Set([...Object.keys(a), ...Object.keys(b)])) {
     if (f === "progress") {
@@ -50,7 +59,11 @@ function mergeProfile(a = {}, b = {}) {
     const y = isStamped(b[f]) ? b[f] : undefined
     if (f === "watched" && x && y) {
       const set = new Set([...(x.v || []), ...(y.v || [])])
-      out[f] = { t: Math.max(x.t, y.t), v: [...set].slice(-3000) }
+      out[f] = { t: Math.max(x.t, y.t), v: [...set] }
+      continue
+    }
+    if (join && JOIN_UNION.has(f) && x && y) {
+      out[f] = unionList(x, y)
       continue
     }
     const pick = newer(x, y)
@@ -59,21 +72,50 @@ function mergeProfile(a = {}, b = {}) {
   return out
 }
 
-export function merge(a, b) {
+function mergeProfiles(a, b) {
+  if (!a) return b
+  if (!b) return a
+  const byId = new Map()
+  for (const list of [a, b]) for (const p of list.v || []) {
+    const pt = typeof p.t === "number" ? p.t : list.t // older clients: fall back to the list's time
+    const cur = byId.get(p.id)
+    if (!cur || pt > cur.t) byId.set(p.id, { ...p, t: pt })
+  }
+  const order = (b.t > a.t ? [b, a] : [a, b]).flatMap((l) => (l.v || []).map((p) => p.id))
+  return { t: Math.max(a.t, b.t), v: [...new Set(order)].map((id) => byId.get(id)) }
+}
+
+export function merge(a, b, join = false) {
   const out = { v: 1, p: {} }
-  out.profiles = newer(a.profiles, b.profiles)
+  out.profiles = mergeProfiles(a.profiles, b.profiles)
   const deleted = { ...(a.deleted || {}) }
   for (const [id, t] of Object.entries(b.deleted || {})) deleted[id] = Math.max(deleted[id] || 0, t)
   out.deleted = deleted
-  const listed = new Set(((out.profiles && out.profiles.v) || []).map((p) => p.id))
-  const profilesT = (out.profiles && out.profiles.t) || 0
+  const alive = new Map(((out.profiles && out.profiles.v) || []).filter((p) => !(deleted[p.id] && deleted[p.id] >= p.t)).map((p) => [p.id, p]))
   for (const id of new Set([...Object.keys(a.p || {}), ...Object.keys(b.p || {})])) {
-    // A deleted profile stays gone unless it was added back after it was deleted.
-    if (deleted[id] && !(listed.has(id) && profilesT > deleted[id])) continue
-    out.p[id] = mergeProfile((a.p || {})[id], (b.p || {})[id])
+    // A deleted profile stays gone unless that profile itself was changed after it was deleted.
+    if (deleted[id] && !alive.has(id)) continue
+    out.p[id] = mergeProfile((a.p || {})[id], (b.p || {})[id], join)
   }
-  if (out.profiles) out.profiles = { t: out.profiles.t, v: out.profiles.v.filter((p) => !(deleted[p.id] && deleted[p.id] >= out.profiles.t)) }
+  if (out.profiles) out.profiles = { t: out.profiles.t, v: out.profiles.v.filter((p) => alive.has(p.id)) }
   return out
+}
+
+// A device with its clock set far ahead would otherwise win every change, forever.
+function clampTimes(state, limit) {
+  const fix = (o) => {
+    if (o && typeof o === "object" && typeof o.t === "number" && o.t > limit) o.t = limit
+  }
+  fix(state.profiles)
+  for (const p of (state.profiles && state.profiles.v) || []) fix(p)
+  for (const id of Object.keys(state.deleted || {})) if (state.deleted[id] > limit) state.deleted[id] = limit
+  for (const fields of Object.values(state.p || {})) {
+    for (const [f, v] of Object.entries(fields || {})) {
+      if (f === "progress") for (const e of Object.values(v || {})) fix(e)
+      else fix(v)
+    }
+  }
+  return state
 }
 
 const valid = (x) => !!x && typeof x === "object" && x.v === 1 && !!x.p && typeof x.p === "object"
@@ -111,10 +153,16 @@ export default {
     } catch {
       /* start over */
     }
-    const merged = body.state ? merge(current, body.state) : current
+    const merged = body.state ? merge(current, clampTimes(body.state, Date.now() + 10 * 60_000), body.join === true) : current
     const text = JSON.stringify(merged)
     // Only write when something changed; the free plan allows a limited number of writes a day.
-    if (body.state && text !== storedText) await env.SYNC.put(key, text)
+    if (body.state && text !== storedText) {
+      try {
+        await env.SYNC.put(key, text)
+      } catch {
+        return new Response(`{"ok":true,"saved":false,"state":${text}}`, { headers: HEADERS })
+      }
+    }
     return new Response(text.length ? `{"ok":true,"state":${text}}` : "{}", { headers: HEADERS })
   },
 }

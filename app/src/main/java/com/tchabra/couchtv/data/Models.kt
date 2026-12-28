@@ -89,15 +89,16 @@ data class SavedItem(
 ) {
     val key: String get() = "${kind.name}:$id"
 
+    // Missing fields are left out rather than saved as "", which the iPhone and computer app reads as a real value.
     fun toJson(): JSONObject = JSONObject().apply {
         put("kind", kind.name)
         put("id", id)
         put("title", title)
-        put("image", image ?: "")
-        put("ext", ext ?: "")
-        put("parent", parentId ?: "")
-        put("sub", subtitle ?: "")
-        put("label", label ?: "")
+        image?.takeIf { it.isNotBlank() }?.let { put("image", it) }
+        ext?.takeIf { it.isNotBlank() }?.let { put("ext", it) }
+        parentId?.takeIf { it.isNotBlank() }?.let { put("parent", it) }
+        subtitle?.takeIf { it.isNotBlank() }?.let { put("sub", it) }
+        label?.takeIf { it.isNotBlank() }?.let { put("label", it) }
     }
 
     companion object {

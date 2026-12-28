@@ -3,7 +3,8 @@
 import type { Account, Kind, SavedItem } from "./types"
 import { keyOf } from "./types"
 
-export interface Profile { id: string; name: string; color: number }
+/** t: when this profile was added or last renamed or recolored, for sync. */
+export interface Profile { id: string; name: string; color: number; t?: number }
 export interface Stamped<T> { t: number; v: T }
 export interface Progress { t: number; pos?: number; dur?: number; item?: SavedItem; del?: boolean }
 
@@ -31,9 +32,10 @@ export function subscribe(fn: Listener): () => void {
   return () => listeners.delete(fn)
 }
 let notifyQueued = false
-function changed(syncable = true) {
+/** syncable "later": a change that can wait a few minutes (a resume point while playing). */
+function changed(syncable: boolean | "later" = true) {
   version++
-  if (syncable) onLocalChange?.()
+  if (syncable) onLocalChange?.(syncable === "later")
   if (notifyQueued) return
   notifyQueued = true
   queueMicrotask(() => {
@@ -41,8 +43,8 @@ function changed(syncable = true) {
     listeners.forEach((l) => l())
   })
 }
-let onLocalChange: (() => void) | null = null
-export function setChangeHook(fn: () => void) {
+let onLocalChange: ((later: boolean) => void) | null = null
+export function setChangeHook(fn: (later: boolean) => void) {
   onLocalChange = fn
 }
 
@@ -90,7 +92,14 @@ export function switchProfile(id: string) {
 }
 
 function saveProfiles(list: Profile[]) {
-  write("profiles", { t: Date.now(), v: list })
+  const now = Date.now()
+  const before = new Map(profiles().map((p) => [p.id, p]))
+  const v = list.map((p) => {
+    const old = before.get(p.id)
+    const t = !old || old.name !== p.name || old.color !== p.color ? Math.max(now, (old?.t ?? 0) + 1) : old.t ?? 0
+    return { ...p, t }
+  })
+  write("profiles", { t: Math.max(now, profilesStamped().t + 1), v })
   changed()
 }
 
@@ -135,7 +144,8 @@ export function stamped<T>(field: Field, fallback: T, profile = currentProfileId
 }
 export const getField = <T>(field: Field, fallback: T): T => stamped(field, fallback).v
 export function setField<T>(field: Field, v: T) {
-  write(fk(field), { t: Date.now(), v })
+  // Never earlier than the last change seen, so a slow clock can't make an undo lose.
+  write(fk(field), { t: Math.max(Date.now(), stamped(field, null).t + 1), v })
   changed()
 }
 
@@ -148,7 +158,13 @@ export function readRaw(profile: string, field: string): unknown {
 }
 export function adoptProfiles(p: Stamped<Profile[]> | undefined, deleted: Record<string, number> | undefined) {
   if (p && p.v?.length && p.t >= profilesStamped().t) write("profiles", p)
-  if (deleted) write("deleted", deleted)
+  if (deleted) {
+    // Keep deletions made here while the request was out, too.
+    const mine = deletedProfiles()
+    const all = { ...deleted }
+    for (const [id, t] of Object.entries(mine)) all[id] = Math.max(all[id] ?? 0, t)
+    write("deleted", all)
+  }
 }
 export function notifyRemote() {
   changed(false)
@@ -200,26 +216,30 @@ export function progressOf(key: string): { pos: number; dur: number } | null {
   return p && !p.del && p.dur ? { pos: p.pos ?? 0, dur: p.dur } : null
 }
 
-export function saveProgress(item: SavedItem, pos: number, dur: number) {
+/** final: the save when the player closes; the ones every few seconds while playing aren't. */
+export function saveProgress(item: SavedItem, pos: number, dur: number, final = false) {
   if (!dur || dur <= 0) return
   const map = progressMap()
   const key = keyOf(item)
+  const prev = map[key]
+  const live = !!prev && !prev.del
   const nearEnd = pos >= dur * 0.95 || (dur > 600_000 && dur - pos < 90_000)
+  // Paused, or barely moved: nothing worth saving or sending.
+  if (!final && !nearEnd && live && Math.abs((prev.pos ?? 0) - pos) < 5_000) return
   if (nearEnd) markWatched(key)
-  if (nearEnd || pos < 20_000) {
-    if (map[key] && !map[key].del) map[key] = { t: Date.now(), del: true }
-  } else {
-    map[key] = { t: Date.now(), pos, dur, item }
-  }
+  if ((nearEnd || pos < 20_000) && !live) return
+  const t = Math.max(Date.now(), (prev?.t ?? 0) + 1)
+  if (nearEnd || pos < 20_000) map[key] = { t, del: true }
+  else map[key] = { t, pos, dur, item }
   const keys = Object.keys(map).sort((a, b) => map[b].t - map[a].t)
   keys.slice(60).forEach((k) => delete map[k])
   write(progressKey(), map)
-  changed()
+  changed(final || nearEnd || !live ? true : "later")
 }
 
 export function removeProgress(key: string) {
   const map = progressMap()
-  map[key] = { t: Date.now(), del: true }
+  map[key] = { t: Math.max(Date.now(), (map[key]?.t ?? 0) + 1), del: true }
   write(progressKey(), map)
   changed()
 }
@@ -236,12 +256,12 @@ export function markWatched(key: string) {
   const list = getField<string[]>("watched", [])
   if (list.includes(key)) return
   list.push(key)
-  setField("watched", list.slice(-3000))
+  setField("watched", list)
 }
 
 export function clearHistory() {
   const map = progressMap()
-  for (const k of Object.keys(map)) map[k] = { t: Date.now(), del: true }
+  for (const k of Object.keys(map)) map[k] = { t: Math.max(Date.now(), map[k].t + 1), del: true }
   write(progressKey(), map)
   setField("recent", [])
 }

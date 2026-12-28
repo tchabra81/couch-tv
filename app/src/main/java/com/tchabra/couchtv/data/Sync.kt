@@ -2,9 +2,11 @@ package com.tchabra.couchtv.data
 
 import android.os.Handler
 import android.os.Looper
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -59,7 +61,9 @@ object Sync {
 
     fun setCode(value: String?) {
         val e = Prefs.store.edit()
-        if (value == null) e.remove("sync.code").remove("sync.last") else e.putString("sync.code", clean(value))
+        // The first sync after entering a code combines lists with what's already there instead of replacing them.
+        if (value == null) e.remove("sync.code").remove("sync.last").remove("sync.join")
+        else e.putString("sync.code", clean(value)).putBoolean("sync.join", true)
         e.apply()
         lastError = null
         if (value != null) {
@@ -70,6 +74,8 @@ object Sync {
 
     fun init() {
         Prefs.onLocalChange = { syncSoon(4000) }
+        // Resume points while playing go out every 5 minutes at most (the free sync plan allows 1,000 saves a day).
+        Prefs.onLocalChangeLater = { if (pending?.isActive != true) syncSoon(300_000) }
     }
 
     /** Called when the app comes to the front: sync now, then every two minutes while it stays open. */
@@ -98,14 +104,16 @@ object Sync {
         pending?.cancel()
         pending = scope.launch {
             delay(ms)
-            syncNow()
+            // Once it starts, a sync finishes even if another change comes in meanwhile.
+            withContext(NonCancellable) { syncNow() }
         }
     }
 
     suspend fun syncNow(): Boolean = lock.withLock {
         val c = code ?: return false
         try {
-            val body = JSONObject().put("code", c).put("state", snapshot()).toString()
+            val joining = Prefs.store.getBoolean("sync.join", false)
+            val body = JSONObject().put("code", c).put("state", snapshot()).put("join", joining).toString()
             val req = Request.Builder().url(URL)
                 .post(body.toRequestBody("application/json".toMediaType()))
                 .build()
@@ -121,9 +129,11 @@ object Sync {
             }
             val reply = JSONObject(text)
             reply.optJSONObject("state")?.let { apply(it) }
-            Prefs.store.edit().putLong("sync.last", System.currentTimeMillis()).apply()
+            Prefs.store.edit().putLong("sync.last", System.currentTimeMillis()).remove("sync.join").apply()
             lastError = null
             true
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             lastError = e.message ?: "Couldn't reach the sync service"
             false
@@ -197,7 +207,7 @@ object Sync {
 
     /** Data saved before sync existed has no change time; give it one so it isn't lost to an empty device. */
     private fun stampExisting() {
-        val now = System.currentTimeMillis()
+        val now = 1L
         if (Prefs.store.getLong("sync.t.profiles", 0L) == 0L && Prefs.store.contains("profiles")) {
             Prefs.store.edit().putLong("sync.t.profiles", now).apply()
         }
@@ -222,7 +232,7 @@ object Sync {
     private fun snapshot(): JSONObject {
         val sp = Prefs.store
         val profiles = JSONArray()
-        Prefs.profiles().forEach { profiles.put(JSONObject().put("id", it.id).put("name", it.name).put("color", it.color)) }
+        Prefs.profiles().forEach { profiles.put(JSONObject().put("id", it.id).put("name", it.name).put("color", it.color).put("t", it.t)) }
         val state = JSONObject().put("v", 1)
             .put("profiles", JSONObject().put("t", sp.getLong("sync.t.profiles", 0L)).put("v", profiles))
             .put("deleted", try { JSONObject(sp.getString("sync.deleted", null) ?: "{}") } catch (e: Exception) { JSONObject() })
@@ -230,13 +240,20 @@ object Sync {
         for (p in Prefs.profiles()) {
             val o = JSONObject()
             for (f in FIELDS) {
-                val v = read(p.id, f) ?: continue
+                // A list that was cleared still goes out (empty), so the clear reaches other devices.
+                val v = read(p.id, f) ?: if (Prefs.stampOf(p.id, f) > 0L) emptyFor(f) else continue
                 o.put(f, JSONObject().put("t", Prefs.stampOf(p.id, f)).put("v", v))
             }
             o.put("progress", progress(p.id))
             all.put(p.id, o)
         }
         return state.put("p", all)
+    }
+
+    private fun emptyFor(f: String): Any = when (f) {
+        "hiddenCats", "orderCats", "sort" -> JSONObject()
+        "leagues" -> JSONObject.NULL
+        else -> JSONArray()
     }
 
     private fun strings(a: Any?): Set<String> =
@@ -256,17 +273,29 @@ object Sync {
         state.optJSONObject("profiles")?.let { remote ->
             val t = remote.optLong("t")
             val arr = remote.optJSONArray("v")
-            if (arr != null && arr.length() > 0 && t > Prefs.store.getLong("sync.t.profiles", 0L)) {
+            if (arr != null && arr.length() > 0 && t >= Prefs.store.getLong("sync.t.profiles", 0L)) {
                 val list = (0 until arr.length()).mapNotNull { i ->
-                    arr.optJSONObject(i)?.let { Prefs.Profile(it.optString("id"), it.optString("name"), it.optInt("color")) }
+                    arr.optJSONObject(i)?.let { Prefs.Profile(it.optString("id"), it.optString("name"), it.optInt("color"), it.optLong("t")) }
                 }.filter { it.id.isNotBlank() }
-                if (list.isNotEmpty()) {
+                if (list.isNotEmpty() && list != Prefs.profiles()) {
                     Prefs.adoptProfiles(list, t)
                     changed = true
                 }
             }
         }
-        state.optJSONObject("deleted")?.let { Prefs.store.edit().putString("sync.deleted", it.toString()).apply() }
+        state.optJSONObject("deleted")?.let { remote ->
+            // Keep deletions made here while the request was out, too.
+            val local = try { JSONObject(Prefs.store.getString("sync.deleted", null) ?: "{}") } catch (e: Exception) { JSONObject() }
+            for (key in local.keys()) remote.put(key, maxOf(remote.optLong(key), local.optLong(key)))
+            Prefs.store.edit().putString("sync.deleted", remote.toString()).apply()
+            // A profile deleted on another device: drop what this TV still has saved for it.
+            val alive = Prefs.profiles().map { it.id }.toSet()
+            val e = Prefs.store.edit()
+            for (id in remote.keys()) if (id !in alive && id != Prefs.MAIN_PROFILE) {
+                Prefs.store.all.keys.filter { it.startsWith("p.$id.") || it.startsWith("sync.t.$id.") }.forEach { e.remove(it) }
+            }
+            e.apply()
+        }
         val ps = state.optJSONObject("p") ?: JSONObject()
         for (id in ps.keys()) {
             val fields = ps.optJSONObject(id) ?: continue
@@ -276,14 +305,22 @@ object Sync {
                 val newer = t > Prefs.stampOf(id, f)
                 val moreWatched = f == "watched" && t > 0 && strings(remote.opt("v")) != strings(read(id, f))
                 if (newer || moreWatched) {
-                    write(id, f, remote.opt("v"))
+                    // Watched marks only ever add up: keep any made here while the request was out.
+                    val v = if (f == "watched") JSONArray((strings(remote.opt("v")) + strings(read(id, f))).toList()) else remote.opt("v")
+                    write(id, f, v)
                     Prefs.setStamp(id, f, maxOf(t, Prefs.stampOf(id, f)))
                     changed = true
                 }
             }
-            fields.optJSONObject("progress")?.let {
-                if (!sameProgress(it, progress(id))) {
-                    Prefs.store.edit().putString(k(id, "progress", false), it.toString()).apply()
+            fields.optJSONObject("progress")?.let { r ->
+                // Resume points saved here while the request was out win over the reply's older copy.
+                val local = progress(id)
+                for (key in local.keys()) {
+                    val l = local.optJSONObject(key) ?: continue
+                    if (l.optLong("t") > (r.optJSONObject(key)?.optLong("t") ?: -1L)) r.put(key, l)
+                }
+                if (!sameProgress(r, local)) {
+                    Prefs.store.edit().putString(k(id, "progress", false), r.toString()).apply()
                     changed = true
                 }
             }

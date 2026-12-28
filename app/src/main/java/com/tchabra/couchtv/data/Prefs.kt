@@ -42,6 +42,9 @@ object Prefs {
     /** Called after anything that syncs changes, so Sync can send it a few seconds later. */
     var onLocalChange: (() -> Unit)? = null
 
+    /** Called after a change that can wait (a resume point while playing), so Sync sends it within a few minutes. */
+    var onLocalChangeLater: (() -> Unit)? = null
+
     /** The storage key for one profile's setting; [x] marks settings added with profiles. */
     internal fun keyFor(profile: String, name: String, x: Boolean): String =
         if (profile == MAIN_PROFILE) (if (x) "x.$name" else name) else "p.$profile.$name"
@@ -56,7 +59,10 @@ object Prefs {
         val now = System.currentTimeMillis()
         if (fields.isNotEmpty()) {
             val e = sp.edit()
-            fields.forEach { e.putLong("sync.t.$currentProfileId.$it", now) }
+            fields.forEach {
+                val k = "sync.t.$currentProfileId.$it"
+                e.putLong(k, maxOf(now, sp.getLong(k, 0L) + 1))
+            }
             e.apply()
         }
         onLocalChange?.invoke()
@@ -67,7 +73,7 @@ object Prefs {
     /** Writes the profile list exactly as another device sent it. */
     internal fun adoptProfiles(list: List<Profile>, t: Long) {
         val arr = JSONArray()
-        list.forEach { arr.put(JSONObject().put("id", it.id).put("name", it.name).put("color", it.color)) }
+        list.forEach { arr.put(JSONObject().put("id", it.id).put("name", it.name).put("color", it.color).put("t", it.t)) }
         sp.edit().putString("profiles", arr.toString()).putLong("sync.t.profiles", t).apply()
         clearCaches()
     }
@@ -173,22 +179,27 @@ object Prefs {
         return o.optLong("pos") to o.optLong("dur")
     }
 
-    fun saveProgress(item: SavedItem, posMs: Long, durMs: Long) {
+    /** [final] is the save when the player closes; the ones every few seconds while playing aren't. */
+    fun saveProgress(item: SavedItem, posMs: Long, durMs: Long, final: Boolean = false) {
         if (durMs <= 0) return
         val root = progressRoot()
+        val prev = root.optJSONObject(item.key)
         val nearEnd = posMs >= durMs * 0.95 || (durMs > 600_000 && durMs - posMs < 90_000)
+        val live = prev != null && !prev.optBoolean("del")
+        // Paused, or barely moved: nothing worth saving (or sending to other devices).
+        if (!final && !nearEnd && live && kotlin.math.abs(prev!!.optLong("pos") - posMs) < 5_000) return
         if (nearEnd) markWatched(item.key)
+        if ((nearEnd || posMs < 20_000) && !live) return // nothing saved for it, nothing to clear
         if (nearEnd || posMs < 20_000) {
             // A marker instead of a plain delete, so other devices drop it too.
-            val had = root.optJSONObject(item.key)
-            if (had != null && !had.optBoolean("del")) root.put(item.key, tombstone())
+            root.put(item.key, tombstone(prev))
         } else {
             root.put(
                 item.key,
                 JSONObject()
                     .put("pos", posMs)
                     .put("dur", durMs)
-                    .put("t", System.currentTimeMillis())
+                    .put("t", maxOf(System.currentTimeMillis(), (prev?.optLong("t") ?: 0L) + 1))
                     .put("item", item.toJson())
             )
         }
@@ -198,14 +209,15 @@ object Prefs {
             keys.take(root.length() - 60).forEach { root.remove(it) }
         }
         sp.edit().putString(pk(KEY_PROGRESS), root.toString()).apply()
-        touch()
+        if (final || nearEnd || !live) touch() else onLocalChangeLater?.invoke()
     }
 
-    private fun tombstone() = JSONObject().put("t", System.currentTimeMillis()).put("del", true)
+    private fun tombstone(prev: JSONObject?) =
+        JSONObject().put("t", maxOf(System.currentTimeMillis(), (prev?.optLong("t") ?: 0L) + 1)).put("del", true)
 
     fun removeProgress(key: String) {
         val root = progressRoot()
-        root.put(key, tombstone())
+        root.put(key, tombstone(root.optJSONObject(key)))
         sp.edit().putString(pk(KEY_PROGRESS), root.toString()).apply()
         touch()
     }
@@ -225,8 +237,9 @@ object Prefs {
 
     fun clearHistory() {
         val root = progressRoot()
-        root.keys().asSequence().toList().forEach { root.put(it, tombstone()) }
-        sp.edit().putString(pk(KEY_PROGRESS), root.toString()).remove(pk(KEY_RECENT_LIVE)).apply()
+        root.keys().asSequence().toList().forEach { root.put(it, tombstone(root.optJSONObject(it))) }
+        // An empty list rather than no list, so the clear reaches other devices.
+        sp.edit().putString(pk(KEY_PROGRESS), root.toString()).putString(pk(KEY_RECENT_LIVE), "[]").apply()
         touch("recent")
     }
 
@@ -237,9 +250,7 @@ object Prefs {
     fun markWatched(key: String) {
         val set = HashSet(sp.getStringSet(pk(KEY_WATCHED), null) ?: emptySet())
         if (set.add(key)) {
-            // Keep the set from growing without bound.
-            val trimmed = if (set.size > 2000) set.toList().takeLast(1500).toHashSet() else set
-            sp.edit().putStringSet(pk(KEY_WATCHED), trimmed).apply()
+            sp.edit().putStringSet(pk(KEY_WATCHED), set).apply()
             touch("watched")
         }
     }
@@ -281,7 +292,8 @@ object Prefs {
 
     // ---- Profiles ----
 
-    data class Profile(val id: String, val name: String, val color: Int)
+    /** [t] is when this profile was added or last renamed or recolored, for sync. */
+    data class Profile(val id: String, val name: String, val color: Int, val t: Long = 0L)
 
     fun profiles(): List<Profile> {
         val raw = sp.getString("profiles", null)
@@ -291,7 +303,7 @@ object Prefs {
                 val arr = JSONArray(raw)
                 for (i in 0 until arr.length()) {
                     val o = arr.optJSONObject(i) ?: continue
-                    out += Profile(o.optString("id"), o.optString("name"), o.optInt("color"))
+                    out += Profile(o.optString("id"), o.optString("name"), o.optInt("color"), o.optLong("t"))
                 }
             } catch (e: Exception) {
                 // Fall back to the single default profile below.
@@ -302,8 +314,14 @@ object Prefs {
     }
 
     private fun saveProfiles(list: List<Profile>) {
+        val now = System.currentTimeMillis()
+        val before = profiles().associateBy { it.id }
         val arr = JSONArray()
-        list.forEach { arr.put(JSONObject().put("id", it.id).put("name", it.name).put("color", it.color)) }
+        list.forEach {
+            val old = before[it.id]
+            val t = if (old == null || old.name != it.name || old.color != it.color) maxOf(now, (old?.t ?: 0L) + 1) else old.t
+            arr.put(JSONObject().put("id", it.id).put("name", it.name).put("color", it.color).put("t", t))
+        }
         sp.edit().putString("profiles", arr.toString()).putLong("sync.t.profiles", System.currentTimeMillis()).apply()
         profileIdCache = null
         onLocalChange?.invoke()
@@ -356,6 +374,8 @@ object Prefs {
         } else {
             sp.all.keys.filter { it.startsWith("p.$id.") }.forEach { e.remove(it) }
         }
+        // Its change times go too, so if it's ever added back its data downloads again.
+        sp.all.keys.filter { it.startsWith("sync.t.$id.") }.forEach { e.remove(it) }
         e.apply()
         saveProfiles(all.filter { it.id != id })
         if (currentProfileId == id || sp.getString("profile", null) == id) switchProfile(profiles().first().id)

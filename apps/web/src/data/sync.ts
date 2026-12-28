@@ -5,10 +5,11 @@ import * as S from "./store"
 export const SYNC_URL = "https://couch-tv-sync.ty-chabra.workers.dev/"
 const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
-export interface SyncInfo { code: string | null; lastAt: number; error: string | null }
+/** join: the first sync after entering a code combines lists with what's already there instead of replacing them. */
+export interface SyncInfo { code: string | null; lastAt: number; error: string | null; join?: boolean }
 
 let info: SyncInfo = { code: null, lastAt: 0, error: null, ...JSON.parse(localStorage.getItem("sync") ?? "{}") }
-const save = () => localStorage.setItem("sync", JSON.stringify({ code: info.code, lastAt: info.lastAt }))
+const save = () => localStorage.setItem("sync", JSON.stringify({ code: info.code, lastAt: info.lastAt, join: info.join }))
 const listeners = new Set<() => void>()
 export const syncInfo = () => info
 export const onSync = (fn: () => void) => {
@@ -47,10 +48,20 @@ function apply(state: any) {
     for (const f of S.FIELDS) {
       const remote = fields[f]
       if (!remote || typeof remote.t !== "number") continue
-      const local = S.readRaw(id, f) as { t: number } | undefined
-      if (!local || remote.t > local.t || f === "watched") S.putStamped(id, f, remote)
+      const local = S.readRaw(id, f) as { t: number; v: unknown } | undefined
+      if (f === "watched") {
+        // Watched marks only add up: keep any made here while the request was out.
+        const mine = Array.isArray(local?.v) ? (local!.v as string[]) : []
+        const theirs = Array.isArray(remote.v) ? (remote.v as string[]) : []
+        S.putStamped(id, f, { t: Math.max(remote.t, local?.t ?? 0), v: [...new Set([...theirs, ...mine])] })
+      } else if (!local || remote.t > local.t) S.putStamped(id, f, remote)
     }
-    if (fields.progress) S.putProgressMap(id, fields.progress)
+    if (fields.progress) {
+      // Resume points saved here while the request was out win over the reply's older copy.
+      const merged = { ...fields.progress }
+      for (const [k, v] of Object.entries(S.progressMap(id))) if (!merged[k] || v.t > merged[k].t) merged[k] = v
+      S.putProgressMap(id, merged)
+    }
   }
   S.notifyRemote()
 }
@@ -70,12 +81,12 @@ export async function syncNow(): Promise<void> {
     const res = await fetch(SYNC_URL, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ code: info.code, state: snapshot() }),
+      body: JSON.stringify({ code: info.code, state: snapshot(), join: info.join === true }),
     })
     const body = await res.json().catch(() => null)
     if (!res.ok || !body?.ok) throw new Error(body?.error ?? `Sync error ${res.status}`)
     apply(body.state)
-    info = { ...info, lastAt: Date.now(), error: null }
+    info = { ...info, lastAt: Date.now(), error: null, join: false }
     save()
   } catch (e) {
     info = { ...info, error: (e as Error).message || "Couldn't reach the sync service" }
@@ -89,20 +100,28 @@ export async function syncNow(): Promise<void> {
   }
 }
 
+let due = Infinity
+/** The sooner of two requests wins; a later one never pushes back a sync that's already due. */
 function schedule(ms = 3000) {
+  if (Date.now() + ms >= due) return
+  due = Date.now() + ms
   window.clearTimeout(timer)
-  timer = window.setTimeout(() => void syncNow(), ms)
+  timer = window.setTimeout(() => {
+    due = Infinity
+    void syncNow()
+  }, ms)
 }
 
 export function setCode(code: string | null) {
-  info = { code: code ? cleanCode(code) : null, lastAt: 0, error: null }
+  info = { code: code ? cleanCode(code) : null, lastAt: 0, error: null, join: !!code }
   save()
   notify()
   if (info.code) void syncNow()
 }
 
 export function startSync() {
-  S.setChangeHook(() => schedule())
+  // Resume points while playing go out every 5 minutes at most (the free sync plan allows 1,000 saves a day).
+  S.setChangeHook((later) => schedule(later ? 300_000 : 3000))
   void syncNow()
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") void syncNow()

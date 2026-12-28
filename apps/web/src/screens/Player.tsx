@@ -239,13 +239,14 @@ function VodPlayer({ req }: { req: PlayRequest }) {
   const i = eps.findIndex((e) => e.id === item.id)
   const nextEp = i >= 0 ? eps[i + 1] : undefined
 
-  const save = () => {
+  const save = (final = false) => {
     const v = video.current
-    if (v && Number.isFinite(v.duration) && v.duration > 0) S.saveProgress(item, Math.floor(v.currentTime * 1000), Math.floor(v.duration * 1000))
+    if (v && Number.isFinite(v.duration) && v.duration > 0) S.saveProgress(item, Math.floor(v.currentTime * 1000), Math.floor(v.duration * 1000), final)
   }
+  const saveFinal = () => save(true)
   const goNext = () => {
     if (!nextEp) return
-    save()
+    save(true)
     const p = S.progressOf(keyOf(nextEp))
     setStartAt(p?.pos)
     setItem(nextEp)
@@ -261,21 +262,21 @@ function VodPlayer({ req }: { req: PlayRequest }) {
     }
     const v = video.current!
     const h = attach(v, url, { live: false, startAt, onError: setError })
-    const t = window.setInterval(save, 10_000)
+    const t = window.setInterval(() => save(), 10_000)
     const onTime = () => setNearEnd(!!nextEp && Number.isFinite(v.duration) && v.duration - v.currentTime < 60)
     const onEnded = () => {
-      save()
+      save(true)
       if (nextEp) goNext()
     }
     v.addEventListener("timeupdate", onTime)
     v.addEventListener("ended", onEnded)
-    v.addEventListener("pause", save)
+    v.addEventListener("pause", saveFinal)
     return () => {
-      save()
+      save(true)
       window.clearInterval(t)
       v.removeEventListener("timeupdate", onTime)
       v.removeEventListener("ended", onEnded)
-      v.removeEventListener("pause", save)
+      v.removeEventListener("pause", saveFinal)
       h.destroy()
     }
   }, [item.id])
