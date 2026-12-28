@@ -1,6 +1,8 @@
 package com.tchabra.couchtv.ui
 
 import android.view.View
+import android.view.ViewGroup
+import androidx.recyclerview.widget.LinearLayoutManager
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
@@ -11,7 +13,11 @@ import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.RecyclerView
 import coil.load
 import com.tchabra.couchtv.R
+import com.tchabra.couchtv.data.Arrange
 import com.tchabra.couchtv.data.Details
+import com.tchabra.couchtv.data.Sports
+import com.tchabra.couchtv.data.GameChannel
+import com.tchabra.couchtv.data.Game
 import com.tchabra.couchtv.data.Kind
 import com.tchabra.couchtv.data.Library
 import com.tchabra.couchtv.data.Movie
@@ -25,10 +31,12 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-class HomeScreen(host: MainActivity) : Screen(host), CardActions {
+class HomeScreen(host: MainActivity) : Screen(host), CardActions, GameAdapter.Listener {
     override val root: View = host.layoutInflater.inflate(R.layout.screen_home, host.contentFrame, false)
 
     private val scroll: HomeScrollView = root.findViewById(R.id.home_scroll)
@@ -56,7 +64,21 @@ class HomeScreen(host: MainActivity) : Screen(host), CardActions {
     private var rails: List<Rail> = emptyList()
     private var wantsFocus = false
 
+    // "Games on now": its own row at the top, updated in place as scores change.
+    private val gamesRow: View = host.layoutInflater.inflate(R.layout.item_rail, railsBox, false).also {
+        it.tag = "games"
+        it.findViewById<TextView>(R.id.rail_title).text = "Games on now"
+    }
+    private val gamesList: RecyclerView = gamesRow.findViewById(R.id.rail_list)
+    private val gameAdapter = GameAdapter(this)
+    private var gameMatches: Map<String, List<GameChannel>> = emptyMap()
+    private var gamesJob: Job? = null
+    private var gamesTick: Job? = null
+
     init {
+        gamesList.layoutManager = LinearLayoutManager(host, LinearLayoutManager.HORIZONTAL, false)
+        gamesList.itemAnimator = null
+        gamesList.adapter = gameAdapter
         scroll.setOnScrollChangeListener { _, _, y, _, _ ->
             if (host.isCurrent(this)) host.showTopbar(y < host.dp(40))
         }
@@ -69,10 +91,90 @@ class HomeScreen(host: MainActivity) : Screen(host), CardActions {
     override fun onShown() {
         refresh()
         if (!libraryLoaded && loadJob?.isActive != true) load()
+        startGames()
     }
 
     override fun onResume() {
-        if (host.isCurrent(this)) refresh()
+        if (host.isCurrent(this)) {
+            refresh()
+            startGames()
+        }
+    }
+
+    override fun onPause() {
+        gamesTick?.cancel()
+    }
+
+    override fun onHidden() {
+        gamesTick?.cancel()
+    }
+
+    // ---- games on now ----
+
+    private fun startGames() {
+        gamesTick?.cancel()
+        if (Prefs.leagues().isEmpty() && Prefs.myTeams().isEmpty()) {
+            showGames(emptyList())
+            return
+        }
+        gamesTick = host.lifecycleScope.launch {
+            while (isActive) {
+                loadGames()
+                delay(60_000)
+            }
+        }
+    }
+
+    private suspend fun loadGames() {
+        val leagues = Prefs.leagues() + Prefs.myTeams().map { it.first.substringBefore(':') }
+        val games = try {
+            Sports.onNow(Sports.games(leagues))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return
+        }
+        if (games.isEmpty()) {
+            showGames(emptyList())
+            return
+        }
+        showGames(games)
+        val live = try {
+            Library.live(host)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        } ?: return
+        gameMatches = GameActions.matchAll(games, live)
+        showGames(games)
+    }
+
+    private fun showGames(games: List<Game>) {
+        val list = games.take(16)
+        gameAdapter.submit(list, gameMatches)
+        val attached = gamesRow.parent === railsBox
+        if (list.isEmpty() && attached) {
+            val hadFocus = gamesRow.hasFocus()
+            railsBox.removeView(gamesRow)
+            if (hadFocus) focusContent()
+        } else if (list.isNotEmpty() && !attached) {
+            (gamesRow.parent as? ViewGroup)?.removeView(gamesRow)
+            railsBox.addView(gamesRow, 0)
+            state.hide()
+        }
+    }
+
+    override fun onGameClick(game: Game, index: Int) {
+        GameActions.watch(host, game, gameMatches, gameAdapter.games)
+    }
+
+    override fun onGameMenu(game: Game, index: Int) {
+        GameActions.menu(host, game, gameMatches) { gameAdapter.notifyDataSetChanged() }
+    }
+
+    override fun onGameFocus(game: Game, index: Int) {
+        scrollToRow(gamesRow)
     }
 
     override fun focusContent(): Boolean {
@@ -99,8 +201,8 @@ class HomeScreen(host: MainActivity) : Screen(host), CardActions {
             val m = movies.await()
             val s = shows.await()
             withContext(Dispatchers.Default) {
-                latestMovies = m?.items?.sortedByDescending { it.added }?.take(30)
-                latestShows = s?.items?.sortedByDescending { it.added }?.take(30)
+                latestMovies = m?.let { Arrange.visible(Kind.MOVIE, it) { x -> x.categoryId } }?.sortedByDescending { it.added }?.take(30)
+                latestShows = s?.let { Arrange.visible(Kind.SERIES, it) { x -> x.categoryId } }?.sortedByDescending { it.added }?.take(30)
             }
             libraryLoaded = m != null || s != null
             libraryFailed = !libraryLoaded
@@ -120,7 +222,7 @@ class HomeScreen(host: MainActivity) : Screen(host), CardActions {
         val cont = Prefs.continueWatching()
         renderHero(cont)
         renderRails(buildRails(cont))
-        val empty = !hero.isVisible && rails.isEmpty()
+        val empty = !hero.isVisible && rails.isEmpty() && gameAdapter.itemCount == 0
         when {
             !empty -> state.hide()
             loadJob?.isActive == true -> state.loading("Loading your library…")
@@ -283,7 +385,7 @@ class HomeScreen(host: MainActivity) : Screen(host), CardActions {
         if (cont.isNotEmpty()) {
             out += Rail("continue", "Continue watching", cont.map { resumeCard(it) })
         }
-        val recent = Prefs.recentChannels()
+        val recent = Prefs.recentChannels().filter { it.id !in Prefs.hiddenChannelIds() }
         if (recent.isNotEmpty()) {
             out += Rail("recent_live", "Recently watched channels", recent.map { Card(it, CardStyle.WIDE, live = true) })
         }
@@ -344,6 +446,7 @@ class HomeScreen(host: MainActivity) : Screen(host), CardActions {
 
         rails = list
         railsBox.removeAllViews()
+        if (gameAdapter.itemCount > 0) railsBox.addView(gamesRow)
         list.forEach { inflateRail(railsBox, it, this, host.lifecycleScope) }
 
         if (focusRail != null) {
@@ -371,7 +474,12 @@ class HomeScreen(host: MainActivity) : Screen(host), CardActions {
     override fun onCardFocus(card: Card, rail: Rail?, index: Int) {
         val id = rail?.id ?: return
         val view = (0 until railsBox.childCount).map { railsBox.getChildAt(it) }.firstOrNull { it.tag == id } ?: return
+        scrollToRow(view)
+    }
+
+    private fun scrollToRow(view: View) {
         val row = railsBox.indexOfChild(view)
+        if (row < 0) return
         if (row == 0) {
             scroll.smoothScrollTo(0, 0)
         } else {

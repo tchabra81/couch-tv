@@ -18,9 +18,16 @@ object Prefs {
     private const val KEY_PROGRESS = "progress"
     private const val KEY_WATCHED = "watched"
 
+    const val MAIN_PROFILE = "main"
+
     private lateinit var sp: SharedPreferences
     private var favoritesCache: List<SavedItem>? = null
     private var favoriteKeysCache: Set<String>? = null
+    private var hiddenChannelCache: Set<String>? = null
+
+    /** Bumped whenever hidden or reordered categories/channels change, so screens know to rebuild. */
+    var arrangeVersion = 0
+        private set
 
     fun init(context: Context) {
         if (!::sp.isInitialized) {
@@ -73,7 +80,7 @@ object Prefs {
 
     fun favorites(): List<SavedItem> {
         favoritesCache?.let { return it }
-        val list = readList(KEY_FAVORITES)
+        val list = readList(pk(KEY_FAVORITES))
         favoritesCache = list
         return list
     }
@@ -85,7 +92,7 @@ object Prefs {
 
     /** Returns true if the item is now a favorite. */
     fun toggleFavorite(item: SavedItem): Boolean {
-        val list = readList(KEY_FAVORITES)
+        val list = readList(pk(KEY_FAVORITES))
         val index = list.indexOfFirst { it.key == item.key }
         val added = if (index >= 0) {
             list.removeAt(index)
@@ -94,7 +101,7 @@ object Prefs {
             list.add(0, item)
             true
         }
-        writeList(KEY_FAVORITES, list)
+        writeList(pk(KEY_FAVORITES), list)
         favoritesCache = null
         favoriteKeysCache = null
         return added
@@ -102,20 +109,20 @@ object Prefs {
 
     // ---- Recently watched channels ----
 
-    fun recentChannels(): List<SavedItem> = readList(KEY_RECENT_LIVE)
+    fun recentChannels(): List<SavedItem> = readList(pk(KEY_RECENT_LIVE))
 
     fun addRecentChannel(item: SavedItem) {
-        val list = readList(KEY_RECENT_LIVE)
+        val list = readList(pk(KEY_RECENT_LIVE))
         list.removeAll { it.key == item.key }
         list.add(0, item)
-        writeList(KEY_RECENT_LIVE, list.take(24))
+        writeList(pk(KEY_RECENT_LIVE), list.take(24))
     }
 
     // ---- Resume positions for movies and episodes ----
 
     private fun progressRoot(): JSONObject =
         try {
-            JSONObject(sp.getString(KEY_PROGRESS, null) ?: "{}")
+            JSONObject(sp.getString(pk(KEY_PROGRESS), null) ?: "{}")
         } catch (e: Exception) {
             JSONObject()
         }
@@ -148,13 +155,13 @@ object Prefs {
                 .sortedBy { root.optJSONObject(it)?.optLong("t") ?: 0L }
             keys.take(root.length() - 40).forEach { root.remove(it) }
         }
-        sp.edit().putString(KEY_PROGRESS, root.toString()).apply()
+        sp.edit().putString(pk(KEY_PROGRESS), root.toString()).apply()
     }
 
     fun removeProgress(key: String) {
         val root = progressRoot()
         root.remove(key)
-        sp.edit().putString(KEY_PROGRESS, root.toString()).apply()
+        sp.edit().putString(pk(KEY_PROGRESS), root.toString()).apply()
     }
 
     data class Resume(val item: SavedItem, val posMs: Long, val durMs: Long)
@@ -171,23 +178,262 @@ object Prefs {
     }
 
     fun clearHistory() {
-        sp.edit().remove(KEY_PROGRESS).remove(KEY_RECENT_LIVE).remove(KEY_WATCHED).apply()
+        sp.edit().remove(pk(KEY_PROGRESS)).remove(pk(KEY_RECENT_LIVE)).remove(pk(KEY_WATCHED)).apply()
     }
 
     // ---- Watched movies and episodes ----
 
-    fun isWatched(key: String): Boolean = sp.getStringSet(KEY_WATCHED, null)?.contains(key) == true
+    fun isWatched(key: String): Boolean = sp.getStringSet(pk(KEY_WATCHED), null)?.contains(key) == true
 
     fun markWatched(key: String) {
-        val set = HashSet(sp.getStringSet(KEY_WATCHED, null) ?: emptySet())
+        val set = HashSet(sp.getStringSet(pk(KEY_WATCHED), null) ?: emptySet())
         if (set.add(key)) {
             // Keep the set from growing without bound.
             val trimmed = if (set.size > 2000) set.toList().takeLast(1500).toHashSet() else set
-            sp.edit().putStringSet(KEY_WATCHED, trimmed).apply()
+            sp.edit().putStringSet(pk(KEY_WATCHED), trimmed).apply()
         }
     }
 
     fun favoritesOf(kind: Kind): List<SavedItem> = favorites().filter { it.kind == kind }
+
+    /** Moves a favorite past its neighbour of the same kind. Returns false at either end. */
+    fun moveFavorite(key: String, delta: Int): Boolean {
+        val list = readList(pk(KEY_FAVORITES))
+        val from = list.indexOfFirst { it.key == key }
+        if (from < 0) return false
+        val kind = list[from].kind
+        val sameKind = list.indices.filter { list[it].kind == kind }
+        val pos = sameKind.indexOf(from)
+        val target = sameKind.getOrNull(pos + delta) ?: return false
+        val item = list[from]
+        list[from] = list[target]
+        list[target] = item
+        writeList(pk(KEY_FAVORITES), list)
+        favoritesCache = null
+        favoriteKeysCache = null
+        arrangeVersion++
+        return true
+    }
+
+    /** Puts favorites of one kind in this order, keeping the others where they are. */
+    fun setFavoriteOrder(kind: Kind, keys: List<String>) {
+        val list = readList(pk(KEY_FAVORITES))
+        val byKey = list.associateBy { it.key }
+        val ordered = ArrayDeque(keys.mapNotNull { byKey[it] } + list.filter { it.kind == kind && it.key !in keys })
+        val out = list.map { if (it.kind == kind) ordered.removeFirst() else it }
+        writeList(pk(KEY_FAVORITES), out)
+        favoritesCache = null
+        favoriteKeysCache = null
+        arrangeVersion++
+    }
+
+    // ---- Profiles ----
+
+    data class Profile(val id: String, val name: String, val color: Int)
+
+    fun profiles(): List<Profile> {
+        val raw = sp.getString("profiles", null)
+        val out = ArrayList<Profile>()
+        if (raw != null) {
+            try {
+                val arr = JSONArray(raw)
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    out += Profile(o.optString("id"), o.optString("name"), o.optInt("color"))
+                }
+            } catch (e: Exception) {
+                // Fall back to the single default profile below.
+            }
+        }
+        if (out.none { it.id.isNotBlank() }) out += Profile(MAIN_PROFILE, "Ty", 0)
+        return out.filter { it.id.isNotBlank() }
+    }
+
+    private fun saveProfiles(list: List<Profile>) {
+        val arr = JSONArray()
+        list.forEach { arr.put(JSONObject().put("id", it.id).put("name", it.name).put("color", it.color)) }
+        sp.edit().putString("profiles", arr.toString()).apply()
+        profileIdCache = null
+    }
+
+    private var profileIdCache: String? = null
+
+    val currentProfileId: String
+        get() {
+            profileIdCache?.let { return it }
+            val id = sp.getString("profile", MAIN_PROFILE) ?: MAIN_PROFILE
+            val all = profiles()
+            return (if (all.any { it.id == id }) id else all.first().id).also { profileIdCache = it }
+        }
+
+    fun currentProfile(): Profile = profiles().let { all -> all.firstOrNull { it.id == currentProfileId } ?: all.first() }
+
+    fun switchProfile(id: String) {
+        sp.edit().putString("profile", id).apply()
+        clearCaches()
+    }
+
+    fun addProfile(name: String): Profile {
+        val all = profiles()
+        val used = all.map { it.color }.toSet()
+        val color = (0 until 8).firstOrNull { it !in used } ?: (all.size % 8)
+        val p = Profile("p" + System.currentTimeMillis().toString(36), name.trim().ifEmpty { "Profile ${all.size + 1}" }, color)
+        saveProfiles(all + p)
+        return p
+    }
+
+    fun renameProfile(id: String, name: String) {
+        saveProfiles(profiles().map { if (it.id == id) it.copy(name = name.trim().ifEmpty { it.name }) else it })
+    }
+
+    fun setProfileColor(id: String, color: Int) {
+        saveProfiles(profiles().map { if (it.id == id) it.copy(color = color) else it })
+    }
+
+    /** Deletes a profile and everything saved for it. The last profile can't be deleted. */
+    fun deleteProfile(id: String): Boolean {
+        val all = profiles()
+        if (all.size <= 1 || all.none { it.id == id }) return false
+        val e = sp.edit()
+        if (id == MAIN_PROFILE) {
+            listOf(KEY_FAVORITES, KEY_RECENT_LIVE, KEY_PROGRESS, KEY_WATCHED).forEach { e.remove(it) }
+            sp.all.keys.filter { it.startsWith("x.") }.forEach { e.remove(it) }
+        } else {
+            sp.all.keys.filter { it.startsWith("p.$id.") }.forEach { e.remove(it) }
+        }
+        e.apply()
+        saveProfiles(all.filter { it.id != id })
+        if (currentProfileId == id || sp.getString("profile", null) == id) switchProfile(profiles().first().id)
+        return true
+    }
+
+    /** Per-profile key. The first profile keeps the original keys, so nothing saved before profiles is lost. */
+    private fun pk(name: String): String = if (currentProfileId == MAIN_PROFILE) name else "p.$currentProfileId.$name"
+
+    /** Per-profile key for settings added with profiles. */
+    private fun xk(name: String): String = if (currentProfileId == MAIN_PROFILE) "x.$name" else "p.$currentProfileId.$name"
+
+    private fun clearCaches() {
+        profileIdCache = null
+        favoritesCache = null
+        favoriteKeysCache = null
+        hiddenChannelCache = null
+        arrangeVersion++
+    }
+
+    // ---- Hidden and reordered categories ----
+
+    fun hiddenCategories(kind: Kind): Set<String> = sp.getStringSet(xk("hide_cat_${kind.name}"), null)?.toSet() ?: emptySet()
+
+    fun setCategoryHidden(kind: Kind, id: String, hidden: Boolean) {
+        val set = HashSet(hiddenCategories(kind))
+        if (hidden) set.add(id) else set.remove(id)
+        sp.edit().putStringSet(xk("hide_cat_${kind.name}"), set).apply()
+        arrangeVersion++
+    }
+
+    fun categoryOrder(kind: Kind): List<String> {
+        val raw = sp.getString(xk("order_cat_${kind.name}"), null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotEmpty() }
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+
+    fun setCategoryOrder(kind: Kind, ids: List<String>) {
+        val arr = JSONArray()
+        ids.forEach { arr.put(it) }
+        sp.edit().putString(xk("order_cat_${kind.name}"), arr.toString()).apply()
+        arrangeVersion++
+    }
+
+    fun resetCategories(kind: Kind) {
+        sp.edit().remove(xk("hide_cat_${kind.name}")).remove(xk("order_cat_${kind.name}")).apply()
+        arrangeVersion++
+    }
+
+    // ---- Hidden channels ----
+
+    fun hiddenChannels(): List<SavedItem> = readList(xk("hidden_channels"))
+
+    /** Stream ids of hidden channels. */
+    fun hiddenChannelIds(): Set<String> =
+        hiddenChannelCache ?: hiddenChannels().map { it.id }.toSet().also { hiddenChannelCache = it }
+
+    fun hideChannel(item: SavedItem) {
+        val list = readList(xk("hidden_channels"))
+        if (list.none { it.key == item.key }) list.add(0, item)
+        writeList(xk("hidden_channels"), list)
+        if (isFavorite(item.key)) toggleFavorite(item)
+        hiddenChannelCache = null
+        arrangeVersion++
+    }
+
+    fun unhideChannels(keys: Collection<String>) {
+        writeList(xk("hidden_channels"), readList(xk("hidden_channels")).filter { it.key !in keys })
+        hiddenChannelCache = null
+        arrangeVersion++
+    }
+
+    // ---- Sorting Movies and Shows ----
+
+    /** "added", "az", "rating" or "year". */
+    fun sortMode(kind: Kind): String = sp.getString(xk("sort_${kind.name}"), "added") ?: "added"
+
+    fun setSortMode(kind: Kind, mode: String) {
+        sp.edit().putString(xk("sort_${kind.name}"), mode).apply()
+        arrangeVersion++
+    }
+
+    fun hideWatched(kind: Kind): Boolean = sp.getBoolean(xk("hide_watched_${kind.name}"), false)
+
+    fun setHideWatched(kind: Kind, hide: Boolean) {
+        sp.edit().putBoolean(xk("hide_watched_${kind.name}"), hide).apply()
+        arrangeVersion++
+    }
+
+    // ---- Sports ----
+
+    /** League ids shown on Home and under All in Sports. */
+    fun leagues(): Set<String> = sp.getStringSet(xk("leagues"), null)?.toSet()
+        ?: setOf("nfl", "cfb", "nba", "cbb", "nhl", "mlb")
+
+    fun setLeagues(ids: Set<String>) {
+        sp.edit().putStringSet(xk("leagues"), HashSet(ids)).apply()
+    }
+
+    /** Followed teams as "league:teamId" with a display name, e.g. ("nfl:23", "Pittsburgh Steelers"). */
+    fun myTeams(): List<Pair<String, String>> {
+        val raw = sp.getString(xk("teams"), null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).mapNotNull { i ->
+                arr.optJSONObject(i)?.let { it.optString("key") to it.optString("name") }
+            }.filter { it.first.isNotEmpty() }
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+
+    fun isMyTeam(key: String): Boolean = myTeams().any { it.first == key }
+
+    /** Returns true if the team is now followed. */
+    fun toggleTeam(key: String, name: String): Boolean {
+        val list = myTeams().toMutableList()
+        val followed = list.any { it.first == key }
+        if (followed) list.removeAll { it.first == key } else list.add(key to name)
+        val arr = JSONArray()
+        list.forEach { arr.put(JSONObject().put("key", it.first).put("name", it.second)) }
+        sp.edit().putString(xk("teams"), arr.toString()).apply()
+        return !followed
+    }
+
+    /** City used to pick local CBS, NBC, ABC and FOX channels for games. */
+    var localCity: String
+        get() = sp.getString("local_city", "Chicago") ?: "Chicago"
+        set(value) = sp.edit().putString("local_city", value.trim()).apply()
 
     fun signOut() {
         account = null

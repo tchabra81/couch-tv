@@ -1,6 +1,19 @@
 package com.tchabra.couchtv.ui
 
 import android.os.Bundle
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import com.tchabra.couchtv.data.Sports
+import com.tchabra.couchtv.data.Section
+import com.tchabra.couchtv.data.SavedItem
+import com.tchabra.couchtv.data.Library
+import com.tchabra.couchtv.data.Kind
+import com.tchabra.couchtv.data.Game
+import com.tchabra.couchtv.data.Arrange
+import androidx.recyclerview.widget.RecyclerView
+import androidx.recyclerview.widget.LinearLayoutManager
+import android.view.LayoutInflater
 import android.os.Handler
 import android.os.Looper
 import android.view.KeyEvent
@@ -56,6 +69,20 @@ class PlayerActivity : AppCompatActivity() {
     private lateinit var overlayNext: TextView
     private lateinit var overlayClock: TextView
     private lateinit var errorView: TextView
+    private lateinit var scoreView: TextView
+    private lateinit var panel: View
+    private lateinit var panelGroup: TextView
+    private lateinit var panelSub: TextView
+    private lateinit var panelList: RecyclerView
+
+    private data class PanelGroup(val id: String, val name: String)
+
+    private var panelGroups: List<PanelGroup> = emptyList()
+    private var panelIndex = 0
+    private var panelRows: List<SavedItem> = emptyList()
+    private val panelAdapter = PanelAdapter()
+    private val closePanel = Runnable { hidePanel() }
+    private var scoreJob: Job? = null
 
     private var items: List<PlayItem> = emptyList()
     private var isLive = false
@@ -98,6 +125,14 @@ class PlayerActivity : AppCompatActivity() {
         overlayNext = findViewById(R.id.ov_next)
         overlayClock = findViewById(R.id.ov_clock)
         errorView = findViewById(R.id.player_error)
+        scoreView = findViewById(R.id.ov_score)
+        panel = findViewById(R.id.ch_panel)
+        panelGroup = findViewById(R.id.panel_group)
+        panelSub = findViewById(R.id.panel_sub)
+        panelList = findViewById(R.id.panel_list)
+        panelList.layoutManager = LinearLayoutManager(this)
+        panelList.adapter = panelAdapter
+        panelList.itemAnimator = null
 
         val start = PlayQueue.startIndex.coerceIn(0, items.size - 1)
         isLive = items[start].isLive
@@ -120,10 +155,13 @@ class PlayerActivity : AppCompatActivity() {
         player.playWhenReady = true
         if (!isLive && PlayQueue.startPositionMs > 0) toast("Resuming at ${formatDuration(PlayQueue.startPositionMs)}")
         if (!isLive) handler.postDelayed(progressSaver, 10_000)
+        if (isLive) warmScores()
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (!isLive && playerView.isControllerFullyVisible) {
+                if (panel.isVisible) {
+                    hidePanel()
+                } else if (!isLive && playerView.isControllerFullyVisible) {
                     playerView.hideController()
                 } else {
                     finish()
@@ -215,6 +253,7 @@ class PlayerActivity : AppCompatActivity() {
         overlayClock.text = formatClock(System.currentTimeMillis() / 1000)
         renderGuide(item, Guide.cached(item.streamId))
         renderStrip(index)
+        renderScore(item)
         overlay.isVisible = true
         handler.removeCallbacks(hideOverlay)
         handler.postDelayed(hideOverlay, 6000)
@@ -320,6 +359,12 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (isLive && ::panel.isInitialized && panel.isVisible) {
+            // The channel list has the remote; keep it open while it's being used.
+            handler.removeCallbacks(closePanel)
+            handler.postDelayed(closePanel, 20_000)
+            return super.dispatchKeyEvent(event)
+        }
         if (isLive && ::player.isInitialized) {
             val down = event.action == KeyEvent.ACTION_DOWN
             when (event.keyCode) {
@@ -335,7 +380,11 @@ class PlayerActivity : AppCompatActivity() {
                     if (event.action == KeyEvent.ACTION_UP) openMultiview()
                     return true
                 }
-                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_DPAD_LEFT,
+                KeyEvent.KEYCODE_DPAD_LEFT -> {
+                    if (down && event.repeatCount == 0) showPanel()
+                    return true
+                }
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER,
                 KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_INFO -> {
                     if (down && event.repeatCount == 0) toggleOverlay()
                     return true
@@ -353,6 +402,240 @@ class PlayerActivity : AppCompatActivity() {
             return true
         }
         return super.dispatchKeyEvent(event)
+    }
+
+    // ---- the live score ----
+
+    /** Gets today's scores in the background so the info bar can show one for a game channel. */
+    private fun warmScores() {
+        val leagues = Prefs.leagues() + Prefs.myTeams().map { it.first.substringBefore(':') }
+        if (leagues.isEmpty()) return
+        lifecycleScope.launch {
+            try {
+                Sports.games(leagues)
+                items.getOrNull(player.currentMediaItemIndex)?.let { if (overlay.isVisible) renderScore(it) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // No scores; the info bar just won't show one.
+            }
+        }
+    }
+
+    private fun renderScore(item: PlayItem) {
+        scoreJob?.cancel()
+        val known = Sports.gameOnChannel(item.streamId)
+        showScore(known)
+        val s = Library.liveSection ?: return
+        scoreJob = lifecycleScope.launch {
+            val c = withContext(Dispatchers.Default) { s.items.firstOrNull { it.id == item.streamId } } ?: return@launch
+            val g = withContext(Dispatchers.Default) { Sports.findGameFor(c, s) } ?: run {
+                showScore(null)
+                return@launch
+            }
+            showScore(g)
+            // Freshen the score if it's a while since the last update.
+            val fresh = try {
+                Sports.scoreboard(g.league).firstOrNull { it.id == g.id }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            }
+            if (items.getOrNull(player.currentMediaItemIndex) === item) showScore(fresh ?: g)
+        }
+    }
+
+    private fun showScore(g: Game?) {
+        if (g == null || !g.isLive) {
+            scoreView.isVisible = false
+            return
+        }
+        scoreView.text = "${Sports.scoreLine(g)}  ·  ${g.detail}"
+        scoreView.isVisible = true
+    }
+
+    // ---- channel list without leaving the picture ----
+
+    private fun showPanel() {
+        overlay.isVisible = false
+        val groups = ArrayList<PanelGroup>()
+        groups += PanelGroup("queue", "Now playing list")
+        if (Prefs.favoritesOf(Kind.LIVE).isNotEmpty()) groups += PanelGroup("fav", "Favorites")
+        if (Prefs.recentChannels().isNotEmpty()) groups += PanelGroup("recent", "Recent")
+        val s = Library.liveSection
+        if (s != null) {
+            groups += PanelGroup(Section.ALL, "All channels")
+            Arrange.categories(Kind.LIVE, s).forEach { groups += PanelGroup(it.id, it.name) }
+        }
+        panelGroups = groups
+        panel.isVisible = true
+        showPanelGroup(0, focusPlaying = true)
+        handler.removeCallbacks(closePanel)
+        handler.postDelayed(closePanel, 20_000)
+        if (s == null) {
+            // Categories arrive once the channel list is loaded.
+            lifecycleScope.launch {
+                try {
+                    val loaded = Library.live(this@PlayerActivity)
+                    if (!panel.isVisible) return@launch
+                    val more = ArrayList(panelGroups)
+                    more += PanelGroup(Section.ALL, "All channels")
+                    Arrange.categories(Kind.LIVE, loaded).forEach { more += PanelGroup(it.id, it.name) }
+                    panelGroups = more
+                    panelSub.text = subText()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // Keep the groups we have.
+                }
+            }
+        }
+    }
+
+    private fun hidePanel() {
+        handler.removeCallbacks(closePanel)
+        panel.isVisible = false
+        playerView.requestFocus()
+    }
+
+    private fun subText(): String {
+        val n = panelRows.size
+        val count = if (n == 1) "1 channel" else "$n channels"
+        return if (panelGroups.size > 1) "$count  ·  ◀ ▶ other lists" else count
+    }
+
+    private fun showPanelGroup(index: Int, focusPlaying: Boolean = false) {
+        val count = panelGroups.size
+        if (count == 0) return
+        panelIndex = ((index % count) + count) % count
+        val g = panelGroups[panelIndex]
+        panelRows = when (g.id) {
+            "queue" -> items.map { it.saved }
+            "fav" -> Prefs.favoritesOf(Kind.LIVE)
+            "recent" -> Prefs.recentChannels().filter { it.id !in Prefs.hiddenChannelIds() }
+            else -> Library.liveSection?.let { s -> Arrange.channels(s, g.id).map { SavedItem.of(it) } }.orEmpty()
+        }
+        panelGroup.text = g.name
+        panelSub.text = subText()
+        panelAdapter.notifyDataSetChanged()
+        val playingKey = items.getOrNull(player.currentMediaItemIndex)?.saved?.key
+        val at = if (focusPlaying) panelRows.indexOfFirst { it.key == playingKey }.coerceAtLeast(0) else 0
+        panelList.scrollToPosition(at)
+        panelList.post { if (panelRows.isNotEmpty()) panelList.focusRow(at) else panelList.requestFocus() }
+    }
+
+    private fun playFromPanel(index: Int) {
+        val g = panelGroups.getOrNull(panelIndex) ?: return
+        hidePanel()
+        if (g.id == "queue") {
+            if (index != player.currentMediaItemIndex) {
+                errorView.isVisible = false
+                player.seekTo(index, C.TIME_UNSET)
+                player.prepare()
+                player.playWhenReady = true
+            }
+            return
+        }
+        // Switch the player to this list, so Up and Down move through it.
+        var list = panelRows
+        var start = index
+        if (list.size > 1500) {
+            val from = (index - 750).coerceAtLeast(0)
+            list = list.subList(from, (from + 1500).coerceAtMost(list.size))
+            start = index - from
+        }
+        val newItems = Playback.liveItems(list)
+        if (newItems.isEmpty()) return
+        items = newItems
+        triedFallback.clear()
+        errorView.isVisible = false
+        player.setMediaItems(newItems.map { mediaItem(it, fallback = false) }, start.coerceIn(0, newItems.size - 1), C.TIME_UNSET)
+        player.prepare()
+        player.playWhenReady = true
+    }
+
+    private inner class PanelAdapter : RecyclerView.Adapter<PanelAdapter.Holder>() {
+        inner class Holder(view: View) : RecyclerView.ViewHolder(view) {
+            val num: TextView = view.findViewById(R.id.ch_num)
+            val logo: ImageView = view.findViewById(R.id.ch_logo)
+            val logoText: TextView = view.findViewById(R.id.ch_logo_text)
+            val name: TextView = view.findViewById(R.id.ch_name)
+            val now: TextView = view.findViewById(R.id.ch_now)
+            val progress: ProgressBar = view.findViewById(R.id.ch_progress)
+            val star: View = view.findViewById(R.id.ch_star)
+            var guideJob: Job? = null
+        }
+
+        override fun getItemCount(): Int = panelRows.size
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
+            val view = LayoutInflater.from(parent.context).inflate(R.layout.item_channel_row, parent, false)
+            val h = Holder(view)
+            view.setOnClickListener {
+                val p = h.bindingAdapterPosition
+                if (p != RecyclerView.NO_POSITION) playFromPanel(p)
+            }
+            view.setOnKeyListener { _, keyCode, event ->
+                if (event.action != KeyEvent.ACTION_DOWN) {
+                    keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
+                } else when (keyCode) {
+                    KeyEvent.KEYCODE_DPAD_LEFT -> {
+                        showPanelGroup(panelIndex - 1)
+                        true
+                    }
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                        showPanelGroup(panelIndex + 1)
+                        true
+                    }
+                    else -> false
+                }
+            }
+            return h
+        }
+
+        override fun onBindViewHolder(h: Holder, position: Int) {
+            val item = panelRows[position]
+            val playing = items.getOrNull(player.currentMediaItemIndex)?.saved?.key == item.key
+            h.num.text = item.subtitle?.removePrefix("Ch ").orEmpty()
+            h.name.text = if (playing) "▶  ${item.title}" else item.title
+            h.star.isVisible = Prefs.isFavorite(item.key)
+            val logo = item.image
+            if (logo != null) {
+                h.logoText.isVisible = false
+                h.logo.load(logo) {
+                    listener(onError = { _, _ ->
+                        h.logoText.text = initials(item.title)
+                        h.logoText.isVisible = true
+                    })
+                }
+            } else {
+                h.logo.dispose()
+                h.logo.setImageDrawable(null)
+                h.logoText.text = initials(item.title)
+                h.logoText.isVisible = true
+            }
+            val id = item.id.toIntOrNull() ?: 0
+            val list = Guide.cached(id)
+            val current = list?.let { Guide.current(it) }
+            h.now.text = current?.title.orEmpty()
+            h.now.isVisible = current != null
+            h.progress.visibility = if (current != null) View.VISIBLE else View.INVISIBLE
+            if (current != null) h.progress.progress = Guide.progress(current)
+            h.guideJob?.cancel()
+            if (list == null && id > 0) {
+                h.guideJob = lifecycleScope.launch {
+                    delay(300)
+                    Guide.get(id)
+                    val p = h.bindingAdapterPosition
+                    if (p != RecyclerView.NO_POSITION && panelRows.getOrNull(p)?.key == item.key) notifyItemChanged(p)
+                }
+            }
+        }
+
+        override fun onViewRecycled(holder: Holder) {
+            holder.guideJob?.cancel()
+        }
     }
 
     /** Hands the channel that's playing to Multiview, freeing this stream first. */

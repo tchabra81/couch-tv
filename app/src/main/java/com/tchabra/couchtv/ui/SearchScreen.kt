@@ -12,6 +12,7 @@ import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.RecyclerView
 import com.tchabra.couchtv.R
+import com.tchabra.couchtv.data.Arrange
 import com.tchabra.couchtv.data.Kind
 import com.tchabra.couchtv.data.Library
 import com.tchabra.couchtv.data.LiveChannel
@@ -88,6 +89,13 @@ class SearchScreen(host: MainActivity) : Screen(host), CardActions {
 
     override fun focusContent(): Boolean = input.requestFocus()
 
+    fun searchFor(query: String) {
+        input.setText(query)
+        input.setSelection(query.length)
+        typingJob?.cancel()
+        search(focusResults = true)
+    }
+
     override fun onBack(): Boolean {
         // From the results, Back returns to the search box first.
         if (list.hasFocus()) {
@@ -132,9 +140,11 @@ class SearchScreen(host: MainActivity) : Screen(host), CardActions {
             val counts = IntArray(3)
             val rails = withContext(Dispatchers.Default) {
                 val out = ArrayList<Rail>()
-                val ch = live?.items.orEmpty().filter { matches(it.name, words) }
-                val mv = movies?.items.orEmpty().filter { matches(it.name, words) }
-                val sh = shows?.items.orEmpty().filter { matches(it.name, words) }
+                val ch = live?.items.orEmpty().filter { matches(it.name, words) && Arrange.isChannelShown(it) }
+                val hiddenMovies = Prefs.hiddenCategories(Kind.MOVIE)
+                val hiddenShows = Prefs.hiddenCategories(Kind.SERIES)
+                val mv = movies?.items.orEmpty().filter { matches(it.name, words) && it.categoryId !in hiddenMovies }
+                val sh = shows?.items.orEmpty().filter { matches(it.name, words) && it.categoryId !in hiddenShows }
                 counts[0] = ch.size
                 counts[1] = mv.size
                 counts[2] = sh.size

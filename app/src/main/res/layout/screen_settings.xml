@@ -37,6 +37,13 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
+                android:clipChildren="false"
+                android:clipToPadding="false"
+                android:orientation="vertical">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
                 android:background="@drawable/bg_panel"
                 android:orientation="vertical"
                 android:padding="20dp">
@@ -53,6 +60,62 @@
                     android:lineSpacingExtra="5dp"
                     android:textColor="@color/text_2"
                     android:textSize="15sp" />
+            </LinearLayout>
+
+                <TextView
+                    style="@style/Eyebrow"
+                    android:layout_marginTop="22dp"
+                    android:text="Profiles and lists" />
+
+                <TextView
+                    android:id="@+id/set_profiles"
+                    style="@style/Btn"
+                    android:layout_marginTop="10dp"
+                    android:text="Switch or edit profiles" />
+
+                <TextView
+                    android:id="@+id/set_edit_live"
+                    style="@style/Btn"
+                    android:layout_marginTop="10dp"
+                    android:text="Edit Live TV categories" />
+
+                <TextView
+                    android:id="@+id/set_edit_movies"
+                    style="@style/Btn"
+                    android:layout_marginTop="10dp"
+                    android:text="Edit Movies categories" />
+
+                <TextView
+                    android:id="@+id/set_edit_shows"
+                    style="@style/Btn"
+                    android:layout_marginTop="10dp"
+                    android:text="Edit Shows categories" />
+
+                <TextView
+                    android:id="@+id/set_hidden"
+                    style="@style/Btn"
+                    android:layout_marginTop="10dp" />
+
+                <TextView
+                    style="@style/Eyebrow"
+                    android:layout_marginTop="22dp"
+                    android:text="Sports" />
+
+                <TextView
+                    android:id="@+id/set_city"
+                    style="@style/Btn"
+                    android:layout_marginTop="10dp" />
+
+                <TextView
+                    android:id="@+id/set_leagues"
+                    style="@style/Btn"
+                    android:layout_marginTop="10dp"
+                    android:text="Leagues on Home" />
+
+                <TextView
+                    android:id="@+id/set_teams"
+                    style="@style/Btn"
+                    android:layout_marginTop="10dp" />
             </LinearLayout>
 
             <LinearLayout

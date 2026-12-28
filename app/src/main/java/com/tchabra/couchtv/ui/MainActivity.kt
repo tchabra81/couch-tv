@@ -23,11 +23,14 @@ class MainActivity : AppCompatActivity() {
     companion object {
         const val HOME = 0
         const val LIVE = 1
-        const val MOVIES = 2
-        const val SHOWS = 3
-        const val MY_LIST = 4
-        const val SEARCH = 5
-        const val SETTINGS = 6
+        const val SPORTS = 2
+        const val MOVIES = 3
+        const val SHOWS = 4
+        const val MY_LIST = 5
+        const val SEARCH = 6
+        const val SETTINGS = 7
+        /** The profile picture in the top bar: opens "Who's watching?" rather than a section. */
+        const val PROFILE = 8
     }
 
     lateinit var contentFrame: FrameLayout
@@ -63,18 +66,29 @@ class MainActivity : AppCompatActivity() {
             finish()
             return
         }
+        if (Prefs.profiles().size > 1 && !Session.profileChosen) {
+            startActivity(Intent(this, ProfileActivity::class.java))
+            finish()
+            return
+        }
+        Session.profileChosen = true
         setContentView(R.layout.activity_main)
         contentFrame = findViewById(R.id.content)
         topbar = findViewById(R.id.topbar)
         clock = findViewById(R.id.top_clock)
         tabs = listOf(
-            R.id.tab_home, R.id.tab_live, R.id.tab_movies, R.id.tab_shows, R.id.tab_mylist,
-            R.id.top_search, R.id.top_settings
+            R.id.tab_home, R.id.tab_live, R.id.tab_sports, R.id.tab_movies, R.id.tab_shows, R.id.tab_mylist,
+            R.id.top_search, R.id.top_settings, R.id.top_profile
         ).map { findViewById<View>(it) }
+        renderProfile()
 
         tabs.forEachIndexed { index, view ->
             view.setOnClickListener {
                 handler.removeCallbacks(switchToPending)
+                if (index == PROFILE) {
+                    ProfileActivity.open(this)
+                    return@setOnClickListener
+                }
                 if (index != current) show(index)
                 if (!screen(index).focusContent()) view.requestFocus()
             }
@@ -93,7 +107,7 @@ class MainActivity : AppCompatActivity() {
                 if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN && event.action == KeyEvent.ACTION_DOWN) {
                     handler.removeCallbacks(switchToPending)
                     if (index != current && index <= MY_LIST) show(index)
-                    screen(current).focusContent()
+                    screens[current]?.focusContent() ?: false
                 } else {
                     false
                 }
@@ -144,6 +158,7 @@ class MainActivity : AppCompatActivity() {
         if (!::tabs.isInitialized) return
         handler.removeCallbacks(tickClock)
         handler.post(tickClock)
+        renderProfile()
         screens[current]?.onResume()
     }
 
@@ -175,6 +190,7 @@ class MainActivity : AppCompatActivity() {
         when (index) {
             HOME -> HomeScreen(this)
             LIVE -> LiveScreen(this)
+            SPORTS -> SportsScreen(this)
             MOVIES -> BrowseScreen(this, Kind.MOVIE)
             SHOWS -> BrowseScreen(this, Kind.SERIES)
             MY_LIST -> MyListScreen(this)
@@ -184,6 +200,19 @@ class MainActivity : AppCompatActivity() {
     }
 
     fun isCurrent(s: Screen): Boolean = screens[current] === s
+
+    private fun renderProfile() {
+        val v = findViewById<TextView>(R.id.top_profile) ?: return
+        val p = Prefs.currentProfile()
+        Avatars.bind(v, p)
+        v.contentDescription = "Profile: ${p.name}"
+    }
+
+    /** Opens Search with this text already typed. */
+    fun openSearch(query: String) {
+        show(SEARCH)
+        (screens[SEARCH] as? SearchScreen)?.searchFor(query)
+    }
 
     private fun isInContent(v: View): Boolean {
         var p: View? = v

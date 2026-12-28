@@ -10,10 +10,13 @@ import com.tchabra.couchtv.data.Details
 import com.tchabra.couchtv.data.Guide
 import com.tchabra.couchtv.data.Library
 import com.tchabra.couchtv.data.Prefs
+import com.tchabra.couchtv.data.Sports
+import com.tchabra.couchtv.data.Kind
 import com.tchabra.couchtv.data.Xtream
 import com.tchabra.couchtv.util.formatDate
 import com.tchabra.couchtv.util.friendlyError
 import com.tchabra.couchtv.util.toast
+import com.tchabra.couchtv.util.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -27,6 +30,9 @@ class SettingsScreen(host: MainActivity) : Screen(host) {
     private val refreshButton: TextView = root.findViewById(R.id.set_refresh)
     private val historyButton: TextView = root.findViewById(R.id.set_history)
     private val signOutButton: TextView = root.findViewById(R.id.set_signout)
+    private val hiddenButton: TextView = root.findViewById(R.id.set_hidden)
+    private val cityButton: TextView = root.findViewById(R.id.set_city)
+    private val teamsButton: TextView = root.findViewById(R.id.set_teams)
 
     init {
         root.findViewById<TextView>(R.id.set_version).text = "Couch TV ${BuildConfig.VERSION_NAME}"
@@ -49,6 +55,14 @@ class SettingsScreen(host: MainActivity) : Screen(host) {
             }
             renderButtons()
         }
+        root.findViewById<View>(R.id.set_profiles).setOnClickListener { ProfileActivity.open(host) }
+        root.findViewById<View>(R.id.set_edit_live).setOnClickListener { ArrangeActivity.categories(host, Kind.LIVE) }
+        root.findViewById<View>(R.id.set_edit_movies).setOnClickListener { ArrangeActivity.categories(host, Kind.MOVIE) }
+        root.findViewById<View>(R.id.set_edit_shows).setOnClickListener { ArrangeActivity.categories(host, Kind.SERIES) }
+        hiddenButton.setOnClickListener { manageHidden() }
+        cityButton.setOnClickListener { askCity() }
+        root.findViewById<View>(R.id.set_leagues).setOnClickListener { chooseLeagues() }
+        teamsButton.setOnClickListener { manageTeams() }
         refreshButton.setOnClickListener {
             Xtream.clearCache(host)
             Library.clear()
@@ -91,6 +105,11 @@ class SettingsScreen(host: MainActivity) : Screen(host) {
         }
         val name = Prefs.USER_AGENTS.firstOrNull { it.second == Prefs.userAgent }?.first ?: "Custom"
         userAgent.text = "Player identity: $name"
+        val hiddenCount = Prefs.hiddenChannels().size
+        hiddenButton.text = if (hiddenCount == 0) "Hidden channels: none" else "Hidden channels: $hiddenCount"
+        cityButton.text = "Local channels for games: ${Prefs.localCity.ifBlank { "any city" }}"
+        val teams = Prefs.myTeams().size
+        teamsButton.text = if (teams == 0) "My teams: none yet" else "My teams: $teams"
         previewButton.text = when (Prefs.previewMode) {
             "muted" -> "Live TV preview: on, muted"
             "off" -> "Live TV preview: off"
@@ -117,5 +136,86 @@ class SettingsScreen(host: MainActivity) : Screen(host) {
                 "$base\nCouldn't check the account: ${friendlyError(e)}"
             }
         }
+    }
+
+    override fun onResume() {
+        renderButtons()
+    }
+
+    private fun manageHidden() {
+        val hidden = Prefs.hiddenChannels()
+        if (hidden.isEmpty()) {
+            host.toast("No hidden channels. Press ☰ on a channel to hide it.")
+            return
+        }
+        val keep = BooleanArray(hidden.size) { true }
+        AlertDialog.Builder(host)
+            .setTitle("Hidden channels")
+            .setMultiChoiceItems(hidden.map { it.title }.toTypedArray(), keep) { _, which, checked -> keep[which] = checked }
+            .setPositiveButton("Save") { _, _ ->
+                val show = hidden.filterIndexed { i, _ -> !keep[i] }.map { it.key }
+                if (show.isNotEmpty()) Prefs.unhideChannels(show)
+                renderButtons()
+            }
+            .setNeutralButton("Show all") { _, _ ->
+                Prefs.unhideChannels(hidden.map { it.key })
+                renderButtons()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun askCity() {
+        val input = android.widget.EditText(host).apply {
+            setText(Prefs.localCity)
+            setSelection(text.length)
+            isSingleLine = true
+        }
+        val box = android.widget.FrameLayout(host).apply {
+            setPadding(host.dp(24), host.dp(8), host.dp(24), 0)
+            addView(input)
+        }
+        AlertDialog.Builder(host)
+            .setTitle("Your city")
+            .setMessage("Used to pick your local CBS, NBC, ABC and FOX channels for games.")
+            .setView(box)
+            .setPositiveButton("Save") { _, _ ->
+                Prefs.localCity = input.text.toString()
+                renderButtons()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun chooseLeagues() {
+        val leagues = Sports.LEAGUES
+        val chosen = Prefs.leagues()
+        val checked = BooleanArray(leagues.size) { leagues[it].id in chosen }
+        AlertDialog.Builder(host)
+            .setTitle("Leagues on Home")
+            .setMultiChoiceItems(leagues.map { it.name }.toTypedArray(), checked) { _, which, isChecked -> checked[which] = isChecked }
+            .setPositiveButton("Save") { _, _ ->
+                Prefs.setLeagues(leagues.filterIndexed { i, _ -> checked[i] }.map { it.id }.toSet())
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun manageTeams() {
+        val teams = Prefs.myTeams()
+        if (teams.isEmpty()) {
+            host.toast("Follow a team from Sports: press ☰ on one of their games.")
+            return
+        }
+        val keep = BooleanArray(teams.size) { true }
+        AlertDialog.Builder(host)
+            .setTitle("My teams")
+            .setMultiChoiceItems(teams.map { it.second }.toTypedArray(), keep) { _, which, checked -> keep[which] = checked }
+            .setPositiveButton("Save") { _, _ ->
+                teams.filterIndexed { i, _ -> !keep[i] }.forEach { Prefs.toggleTeam(it.first, it.second) }
+                renderButtons()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 }

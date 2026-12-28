@@ -32,7 +32,8 @@ data class Movie(
     val categoryId: String,
     val ext: String,
     val rating: String?,
-    val added: Long = 0L
+    val added: Long = 0L,
+    val year: Int = 0
 )
 
 data class Show(

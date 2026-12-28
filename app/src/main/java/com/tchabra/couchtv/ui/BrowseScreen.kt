@@ -3,12 +3,14 @@ package com.tchabra.couchtv.ui
 import android.view.View
 import android.widget.ImageView
 import android.widget.TextView
+import androidx.appcompat.app.AlertDialog
 import androidx.core.view.isInvisible
 import androidx.core.view.isVisible
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.RecyclerView
 import coil.load
 import com.tchabra.couchtv.R
+import com.tchabra.couchtv.data.Arrange
 import com.tchabra.couchtv.data.Details
 import com.tchabra.couchtv.data.Kind
 import com.tchabra.couchtv.data.Library
@@ -36,7 +38,10 @@ class BrowseScreen(host: MainActivity, private val kind: Kind) : Screen(host), C
     private val meta: TextView = root.findViewById(R.id.browse_meta)
     private val desc: TextView = root.findViewById(R.id.browse_desc)
     private val list: RecyclerView = root.findViewById(R.id.browse_rails)
-    private val adapter = RailAdapter(this, host.lifecycleScope)
+    private val controls: View = host.layoutInflater.inflate(R.layout.view_browse_controls, list, false)
+    private val sortButton: TextView = controls.findViewById(R.id.ctl_sort)
+    private val watchedButton: TextView = controls.findViewById(R.id.ctl_watched)
+    private val adapter = RailAdapter(this, host.lifecycleScope, header = controls)
 
     private val isMovies = kind == Kind.MOVIE
     private val noun = if (isMovies) "movies" else "shows"
@@ -50,7 +55,18 @@ class BrowseScreen(host: MainActivity, private val kind: Kind) : Screen(host), C
     private var detailJob: Job? = null
     private var backdropUrl: String? = null
 
+    private var builtVersion = -1
+
     init {
+        watchedButton.isVisible = kind == Kind.MOVIE
+        sortButton.setOnClickListener { chooseSort() }
+        watchedButton.setOnClickListener {
+            Prefs.setHideWatched(kind, !Prefs.hideWatched(kind))
+            renderControls()
+            rebuild()
+        }
+        controls.findViewById<View>(R.id.ctl_edit).setOnClickListener { ArrangeActivity.categories(host, kind) }
+        renderControls()
         list.layoutManager = TopSnapLayoutManager(host)
         list.adapter = adapter
         list.itemAnimator = null
@@ -59,11 +75,84 @@ class BrowseScreen(host: MainActivity, private val kind: Kind) : Screen(host), C
     }
 
     override fun onShown() {
-        if (!loaded && !loading) load(false) else refreshMyList()
+        if (!loaded && !loading) load(false) else if (!rebuildIfArranged()) refreshMyList()
     }
 
     override fun onResume() {
-        if (loaded && host.isCurrent(this)) refreshMyList()
+        if (loaded && host.isCurrent(this) && !rebuildIfArranged()) refreshMyList()
+    }
+
+    private fun renderControls() {
+        sortButton.text = "Sort: ${Arrange.sortName(Prefs.sortMode(kind))}"
+        watchedButton.text = if (Prefs.hideWatched(kind)) "Watched: hidden" else "Watched: shown"
+    }
+
+    private fun chooseSort() {
+        val modes = Arrange.SORT_NAMES
+        val current = modes.indexOfFirst { it.first == Prefs.sortMode(kind) }.coerceAtLeast(0)
+        AlertDialog.Builder(host)
+            .setTitle("Sort $noun")
+            .setSingleChoiceItems(modes.map { it.second }.toTypedArray(), current) { d, which ->
+                Prefs.setSortMode(kind, modes[which].first)
+                renderControls()
+                rebuild()
+                d.dismiss()
+            }
+            .show()
+    }
+
+    private fun rebuildIfArranged(): Boolean {
+        if (!loaded || builtVersion == Prefs.arrangeVersion) return false
+        rebuild()
+        return true
+    }
+
+    /** Re-sorts and re-filters the rows from the lists already in memory. */
+    private fun rebuild() {
+        host.lifecycleScope.launch {
+            val rails = buildRails() ?: return@launch
+            categoryRails = rails
+            submit(keepFocus = true)
+        }
+    }
+
+    private suspend fun buildRails(): List<Rail>? {
+        builtVersion = Prefs.arrangeVersion
+        return if (isMovies) {
+            val s = Library.movieSection ?: return null
+            withContext(Dispatchers.Default) {
+                movies = s.items.associateBy { it.id.toString() }
+                val out = ArrayList<Rail>()
+                val visible = Arrange.visible(Kind.MOVIE, s) { it.categoryId }
+                val hideWatched = Prefs.hideWatched(Kind.MOVIE)
+                val latest = visible.asSequence()
+                    .filter { !hideWatched || !Prefs.isWatched("MOVIE:${it.id}") }
+                    .sortedByDescending { it.added }.take(40).toList()
+                if (latest.isNotEmpty() && latest.first().added > 0) {
+                    out += Rail("new", "Recently added", latest.map { Card(SavedItem.of(it), CardStyle.POSTER) })
+                }
+                Arrange.categories(Kind.MOVIE, s).forEach { c ->
+                    val items = Arrange.sortMovies(s.itemsFor(c.id))
+                    if (items.isNotEmpty()) out += Rail("c:${c.id}", c.name, items.map { Card(SavedItem.of(it), CardStyle.POSTER) })
+                }
+                out
+            }
+        } else {
+            val s = Library.seriesSection ?: return null
+            withContext(Dispatchers.Default) {
+                shows = s.items.associateBy { it.id.toString() }
+                val out = ArrayList<Rail>()
+                val latest = Arrange.visible(Kind.SERIES, s) { it.categoryId }.sortedByDescending { it.added }.take(40)
+                if (latest.isNotEmpty() && latest.first().added > 0) {
+                    out += Rail("new", "Recently updated", latest.map { Card(SavedItem.of(it), CardStyle.POSTER) })
+                }
+                Arrange.categories(Kind.SERIES, s).forEach { c ->
+                    val items = Arrange.sortShows(s.itemsFor(c.id))
+                    if (items.isNotEmpty()) out += Rail("c:${c.id}", c.name, items.map { Card(SavedItem.of(it), CardStyle.POSTER) })
+                }
+                out
+            }
+        }
     }
 
     override fun focusContent(): Boolean {
@@ -79,37 +168,8 @@ class BrowseScreen(host: MainActivity, private val kind: Kind) : Screen(host), C
         state.loading("Loading $noun…")
         host.lifecycleScope.launch {
             try {
-                val rails = if (isMovies) {
-                    val s = Library.movies(host, force)
-                    withContext(Dispatchers.Default) {
-                        movies = s.items.associateBy { it.id.toString() }
-                        val out = ArrayList<Rail>()
-                        val latest = s.items.sortedByDescending { it.added }.take(40)
-                        if (latest.isNotEmpty() && latest.first().added > 0) {
-                            out += Rail("new", "Recently added", latest.map { Card(SavedItem.of(it), CardStyle.POSTER) })
-                        }
-                        s.categories.forEach { c ->
-                            val items = s.itemsFor(c.id)
-                            if (items.isNotEmpty()) out += Rail("c:${c.id}", c.name, items.map { Card(SavedItem.of(it), CardStyle.POSTER) })
-                        }
-                        out
-                    }
-                } else {
-                    val s = Library.series(host, force)
-                    withContext(Dispatchers.Default) {
-                        shows = s.items.associateBy { it.id.toString() }
-                        val out = ArrayList<Rail>()
-                        val latest = s.items.sortedByDescending { it.added }.take(40)
-                        if (latest.isNotEmpty() && latest.first().added > 0) {
-                            out += Rail("new", "Recently updated", latest.map { Card(SavedItem.of(it), CardStyle.POSTER) })
-                        }
-                        s.categories.forEach { c ->
-                            val items = s.itemsFor(c.id)
-                            if (items.isNotEmpty()) out += Rail("c:${c.id}", c.name, items.map { Card(SavedItem.of(it), CardStyle.POSTER) })
-                        }
-                        out
-                    }
-                }
+                if (isMovies) Library.movies(host, force) else Library.series(host, force)
+                val rails = buildRails().orEmpty()
                 categoryRails = rails
                 loaded = true
                 if (rails.isEmpty()) {

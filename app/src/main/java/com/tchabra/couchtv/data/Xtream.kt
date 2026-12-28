@@ -234,7 +234,8 @@ object Xtream {
         val categories = parseCategories(download(ctx, acc, "vod_categories", "get_vod_categories", force))
         val items = ArrayList<Movie>()
         val streams = download(ctx, acc, "vod_streams", "get_vod_streams", force)
-        forEachObject(streams, setOf("name", "stream_id", "stream_icon", "category_id", "container_extension", "rating", "added")) { m ->
+        val wanted = setOf("name", "stream_id", "stream_icon", "category_id", "container_extension", "rating", "added", "year", "releaseDate", "release_date")
+        forEachObject(streams, wanted) { m ->
             val id = m["stream_id"]?.toIntOrNull() ?: return@forEachObject
             items.add(
                 Movie(
@@ -244,11 +245,22 @@ object Xtream {
                     categoryId = m["category_id"].orEmpty(),
                     ext = m["container_extension"].nullIfBlank() ?: "mp4",
                     rating = m["rating"].nullIfBlank()?.takeUnless { it == "0" || it == "0.0" },
-                    added = m["added"]?.toLongOrNull() ?: 0L
+                    added = m["added"]?.toLongOrNull() ?: 0L,
+                    year = yearOf(m["year"], m["releaseDate"] ?: m["release_date"], m["name"])
                 )
             )
         }
         return buildSection(categories, items) { it.categoryId }
+    }
+
+    private val YEAR_IN_NAME = Regex("[(\\[ -](19[3-9]\\d|20[0-4]\\d)[)\\]]?\\s*$")
+
+    /** A movie's year from the provider's fields, or from a name like "Heat (1995)". */
+    private fun yearOf(year: String?, date: String?, name: String?): Int {
+        year?.trim()?.take(4)?.toIntOrNull()?.takeIf { it in 1900..2100 }?.let { return it }
+        date?.trim()?.take(4)?.toIntOrNull()?.takeIf { it in 1900..2100 }?.let { return it }
+        val n = name?.trim() ?: return 0
+        return YEAR_IN_NAME.find(n)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
     }
 
     fun loadSeries(ctx: Context, acc: Account, force: Boolean): Section<Show> {

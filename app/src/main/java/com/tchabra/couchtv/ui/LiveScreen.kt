@@ -25,6 +25,7 @@ import androidx.recyclerview.widget.RecyclerView
 import coil.dispose
 import coil.load
 import com.tchabra.couchtv.R
+import com.tchabra.couchtv.data.Arrange
 import com.tchabra.couchtv.data.EpgEntry
 import com.tchabra.couchtv.data.Guide
 import com.tchabra.couchtv.data.Kind
@@ -69,6 +70,7 @@ class LiveScreen(host: MainActivity) : Screen(host) {
     private companion object {
         const val FAVORITES = "fav"
         const val RECENT = "recent"
+        const val EDIT = "edit"
         const val WINDOW_SECS = 2 * 60 * 60L
         const val PREVIEW_DELAY_MS = 900L
     }
@@ -267,18 +269,35 @@ class LiveScreen(host: MainActivity) : Screen(host) {
         }
     }
 
+    private var builtVersion = -1
+
     private fun buildGroups(s: Section<LiveChannel>) {
         val list = ArrayList<Group>()
         list += Group(FAVORITES, "Favorites")
         list += Group(RECENT, "Recent")
         list += Group(Section.ALL, "All channels")
-        s.categories.filter { s.itemsFor(it.id).isNotEmpty() }.forEach { list += Group(it.id, it.name) }
+        Arrange.categories(Kind.LIVE, s).forEach { list += Group(it.id, it.name) }
+        list += Group(EDIT, "✎  Edit categories")
         groups = list
+        builtVersion = Prefs.arrangeVersion
         pillAdapter.notifyDataSetChanged()
+    }
+
+    /** After categories or channels were hidden or reordered, rebuild and stay on the same category if it's still shown. */
+    private fun rebuildIfArranged(): Boolean {
+        val s = section ?: return false
+        if (builtVersion == Prefs.arrangeVersion) return false
+        val keepId = groups.getOrNull(selectedGroup)?.id
+        buildGroups(s)
+        val index = groups.indexOfFirst { it.id == keepId }.takeIf { it >= 0 } ?: 0
+        selectedGroup = -1
+        showGroup(index, keepPosition = true)
+        return true
     }
 
     /** Favorites and recents change from other screens; keep those lists current. */
     private fun refreshGroups() {
+        if (rebuildIfArranged()) return
         val g = groups.getOrNull(selectedGroup) ?: return
         if (g.id == FAVORITES || g.id == RECENT) {
             val focusedPos = if (isGuide) {
@@ -299,13 +318,15 @@ class LiveScreen(host: MainActivity) : Screen(host) {
         val s = section ?: return emptyList()
         return when (g.id) {
             FAVORITES -> Prefs.favoritesOf(Kind.LIVE).map { Row(it, it.subtitle?.removePrefix("Ch ")) }
-            RECENT -> Prefs.recentChannels().map { Row(it, it.subtitle?.removePrefix("Ch ")) }
-            else -> s.itemsFor(g.id).map { c -> Row(SavedItem.of(c), if (c.num > 0) c.num.toString() else null) }
+            RECENT -> Prefs.recentChannels().filter { it.id !in Prefs.hiddenChannelIds() }
+                .map { Row(it, it.subtitle?.removePrefix("Ch ")) }
+            EDIT -> emptyList()
+            else -> Arrange.channels(s, g.id).map { c -> Row(SavedItem.of(c), if (c.num > 0) c.num.toString() else null) }
         }
     }
 
     private fun scheduleGroup(index: Int) {
-        if (index == selectedGroup) return
+        if (index == selectedGroup || groups.getOrNull(index)?.id == EDIT) return
         groupJob?.cancel()
         groupJob = host.lifecycleScope.launch {
             delay(300)
@@ -316,6 +337,10 @@ class LiveScreen(host: MainActivity) : Screen(host) {
     private fun showGroup(index: Int, keepPosition: Boolean = false) {
         groupJob?.cancel()
         val g = groups.getOrNull(index) ?: return
+        if (g.id == EDIT) {
+            ArrangeActivity.categories(host, Kind.LIVE)
+            return
+        }
         val previous = selectedGroup
         selectedGroup = index
         if (previous != index) {
@@ -703,6 +728,10 @@ class LiveScreen(host: MainActivity) : Screen(host) {
             view.setOnClickListener {
                 val p = h.bindingAdapterPosition
                 if (p == RecyclerView.NO_POSITION) return@setOnClickListener
+                if (groups.getOrNull(p)?.id == EDIT) {
+                    ArrangeActivity.categories(host, Kind.LIVE)
+                    return@setOnClickListener
+                }
                 if (p != selectedGroup) showGroup(p)
                 focusBody()
             }
@@ -713,7 +742,7 @@ class LiveScreen(host: MainActivity) : Screen(host) {
             view.setOnKeyListener { _, keyCode, event ->
                 if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN && event.action == KeyEvent.ACTION_DOWN) {
                     val p = h.bindingAdapterPosition
-                    if (p != RecyclerView.NO_POSITION && p != selectedGroup) showGroup(p)
+                    if (p != RecyclerView.NO_POSITION && p != selectedGroup && groups.getOrNull(p)?.id != EDIT) showGroup(p)
                     focusBody()
                     true
                 } else {
@@ -757,7 +786,7 @@ class LiveScreen(host: MainActivity) : Screen(host) {
             }
             view.setOnLongClickListener {
                 val p = h.bindingAdapterPosition
-                rows.getOrNull(p)?.let { row -> channelMenu(row) { notifyItemChanged(p) } }
+                rows.getOrNull(p)?.let { row -> channelMenu(row) { refreshGroups() } }
                 true
             }
             view.setOnFocusChangeListener { _, hasFocus ->
@@ -777,7 +806,7 @@ class LiveScreen(host: MainActivity) : Screen(host) {
                     keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT -> true
                     keyCode == KeyEvent.KEYCODE_MENU -> {
                         if (event.action == KeyEvent.ACTION_UP) {
-                            rows.getOrNull(p)?.let { row -> channelMenu(row) { notifyItemChanged(p) } }
+                            rows.getOrNull(p)?.let { row -> channelMenu(row) { refreshGroups() } }
                         }
                         true
                     }

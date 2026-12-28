@@ -46,6 +46,7 @@
 
             <TextView android:id="@+id/tab_home" style="@style/Tab" android:text="@string/tab_home" />
             <TextView android:id="@+id/tab_live" style="@style/Tab" android:layout_marginStart="2dp" android:text="@string/tab_live" />
+            <TextView android:id="@+id/tab_sports" style="@style/Tab" android:layout_marginStart="2dp" android:text="@string/tab_sports" />
             <TextView android:id="@+id/tab_movies" style="@style/Tab" android:layout_marginStart="2dp" android:text="@string/tab_movies" />
             <TextView android:id="@+id/tab_shows" style="@style/Tab" android:layout_marginStart="2dp" android:text="@string/tab_shows" />
             <TextView android:id="@+id/tab_mylist" style="@style/Tab" android:layout_marginStart="2dp" android:text="@string/tab_mylist" />
@@ -68,6 +69,21 @@
             android:layout_marginStart="6dp"
             android:contentDescription="@string/settings"
             android:src="@drawable/ic_settings" />
+
+        <TextView
+            android:id="@+id/top_profile"
+            android:layout_width="30dp"
+            android:layout_height="30dp"
+            android:layout_marginStart="8dp"
+            android:clickable="true"
+            android:contentDescription="@string/profiles"
+            android:focusable="true"
+            android:fontFamily="@font/inter_bold"
+            android:foreground="@drawable/ring_white"
+            android:gravity="center"
+            android:includeFontPadding="false"
+            android:textColor="@color/white"
+            android:textSize="14sp" />
 
         <TextView
             android:id="@+id/top_clock"

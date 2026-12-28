@@ -235,11 +235,16 @@ class CardAdapter(
     }
 }
 
-/** A vertical list of rows of cards (Movies, Shows, My List, Search). */
+/** A vertical list of rows of cards (Movies, Shows, My List, Search), with an optional row of controls on top. */
 class RailAdapter(
     private val actions: CardActions,
-    private val scope: CoroutineScope
-) : RecyclerView.Adapter<RailAdapter.Holder>() {
+    private val scope: CoroutineScope,
+    private val header: View? = null
+) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+
+    val headerCount: Int get() = if (header != null) 1 else 0
+
+    private class HeaderHolder(view: View) : RecyclerView.ViewHolder(view)
 
     private val pool = RecyclerView.RecycledViewPool()
 
@@ -265,13 +270,22 @@ class RailAdapter(
         }
     }
 
-    override fun getItemCount(): Int = rails.size
+    override fun getItemCount(): Int = rails.size + headerCount
 
-    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder =
-        Holder(LayoutInflater.from(parent.context).inflate(R.layout.item_rail, parent, false))
+    override fun getItemViewType(position: Int): Int = if (position < headerCount) 1 else 0
 
-    override fun onBindViewHolder(holder: Holder, position: Int) {
-        val rail = rails[position]
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+        val h = header
+        if (viewType == 1 && h != null) {
+            (h.parent as? ViewGroup)?.removeView(h)
+            return HeaderHolder(h).also { it.setIsRecyclable(false) }
+        }
+        return Holder(LayoutInflater.from(parent.context).inflate(R.layout.item_rail, parent, false))
+    }
+
+    override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+        if (holder !is Holder) return
+        val rail = rails[position - headerCount]
         holder.title.text = rail.title
         holder.adapter.submit(rail, rail.cards)
         if (holder.boundId != rail.id) holder.list.scrollToPosition(0)
@@ -296,7 +310,8 @@ class RailAdapter(
 }
 
 /** Focus a card in one row of a [RailAdapter] list. */
-fun RecyclerView.focusRail(row: Int, card: Int) {
+fun RecyclerView.focusRail(rail: Int, card: Int) {
+    val row = rail + ((adapter as? RailAdapter)?.headerCount ?: 0)
     val holder = findViewHolderForAdapterPosition(row) as? RailAdapter.Holder
     if (holder != null) {
         holder.list.focusCard(card)

@@ -34,6 +34,7 @@ import androidx.recyclerview.widget.RecyclerView
 import coil.dispose
 import coil.load
 import com.tchabra.couchtv.R
+import com.tchabra.couchtv.data.Arrange
 import com.tchabra.couchtv.data.Guide
 import com.tchabra.couchtv.data.Kind
 import com.tchabra.couchtv.data.Library
@@ -785,7 +786,7 @@ class MultiViewActivity : AppCompatActivity() {
         if (Prefs.favoritesOf(Kind.LIVE).isNotEmpty()) list += Group("fav", "Favorites")
         if (Prefs.recentChannels().isNotEmpty()) list += Group("recent", "Recent")
         list += Group(Section.ALL, "All channels")
-        s.categories.filter { s.itemsFor(it.id).isNotEmpty() }.forEach { list += Group(it.id, it.name) }
+        Arrange.categories(Kind.LIVE, s).forEach { list += Group(it.id, it.name) }
         groups = list
         groupIndex = 0
         groupAdapter.notifyDataSetChanged()
@@ -804,7 +805,7 @@ class MultiViewActivity : AppCompatActivity() {
         rows = when (g.id) {
             "fav" -> Prefs.favoritesOf(Kind.LIVE).map { it to it.subtitle?.removePrefix("Ch ") }
             "recent" -> Prefs.recentChannels().map { it to it.subtitle?.removePrefix("Ch ") }
-            else -> s.itemsFor(g.id).map { c -> SavedItem.of(c) to (if (c.num > 0) c.num.toString() else null) }
+            else -> Arrange.channels(s, g.id).map { c -> SavedItem.of(c) to (if (c.num > 0) c.num.toString() else null) }
         }
         rowAdapter.notifyDataSetChanged()
         pickChannels.scrollToPosition(0)
