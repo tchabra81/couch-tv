@@ -243,6 +243,7 @@ class RailAdapter(
 ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
     val headerCount: Int get() = if (header != null) 1 else 0
+    val headerView: View? get() = header
 
     private class HeaderHolder(view: View) : RecyclerView.ViewHolder(view)
 
@@ -347,8 +348,16 @@ class TopSnapLayoutManager(context: Context) : LinearLayoutManager(context) {
         immediate: Boolean,
         focusedChildVisible: Boolean
     ): Boolean {
-        val dy = child.top - parent.paddingTop
+        // The first row of a list with a controls row on top also brings the controls into view.
+        val rails = parent.adapter as? RailAdapter
+        var top = child.top
+        if (rails != null && rails.headerCount == 1 && getPosition(child) == 1) {
+            top = findViewByPosition(0)?.top ?: (child.top - (rails.headerView?.height ?: 0))
+        }
+        val dy = top - parent.paddingTop
         if (dy == 0) return false
+        // Stop any scroll still running first, or two requests add up and overshoot by a row.
+        parent.stopScroll()
         if (immediate) parent.scrollBy(0, dy) else parent.smoothScrollBy(0, dy)
         return true
     }

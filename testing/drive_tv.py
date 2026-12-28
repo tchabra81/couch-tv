@@ -126,69 +126,95 @@ if center("login_server"):
 shot("home")
 check("home")
 
-# 1. Tap each tab directly.
-for tab in ["tab_live", "tab_sports", "tab_movies", "tab_shows", "tab_mylist"]:
-    if not alive():
-        launch()
-    tap(tab)
-    time.sleep(10)
-    shot(f"tap-{tab}")
-    if check(f"tap-{tab}"):
-        launch()
+def focused():
+    """The id and text of whatever the remote is on right now."""
+    xml = dump()
+    try:
+        root = ET.fromstring(xml[xml.find("<"):])
+    except ET.ParseError:
+        return "?"
+    for n in root.iter("node"):
+        if n.get("focused") == "true":
+            return f"{n.get('resource-id', '').split('/')[-1]} '{n.get('text', '')[:40]}'"
+    return "nothing focused"
 
-# 2. The remote: go back to Home, then move right across the tabs.
-if not alive():
-    launch()
-tap("tab_home")
-time.sleep(4)
-key("KEYCODE_DPAD_UP", 5, pause=0.5)
-for i, name in enumerate(["live", "sports", "movies", "shows"]):
-    key("KEYCODE_DPAD_RIGHT")
-    time.sleep(8)
-    shot(f"remote-{name}")
-    if check(f"remote-{name}"):
+
+def remote(label, *keys, wait=1.0):
+    """Press remote buttons, then log where focus ended up and check for a crash."""
+    for k in keys:
+        key("KEYCODE_" + k, pause=0.45)
+    time.sleep(wait)
+    log(f"{label}: focus on {focused()}")
+    shot(label)
+    if check(label):
         launch()
-        tap("tab_home")
-        time.sleep(3)
+        return False
+    return True
 
-# 3. On Movies: move down into the rows and across, and change the sort.
-if not alive():
-    launch()
-tap("tab_movies")
-time.sleep(8)
-key("KEYCODE_DPAD_DOWN", 1, pause=1.5)
-shot("movies-down1")
-key("KEYCODE_DPAD_DOWN", 1, pause=1.5)
-shot("movies-down2")
-key("KEYCODE_DPAD_RIGHT", 4, pause=0.6)
-key("KEYCODE_DPAD_DOWN", 3, pause=0.8)
-shot("movies-rows")
-check("movies-rows")
-key("KEYCODE_DPAD_UP", 6, pause=0.6)
-shot("movies-up")
-check("movies-up")
 
-# 4. Open a movie and a show from their rows.
-for tab in ["tab_movies", "tab_shows"]:
-    if not alive():
-        launch()
-    tap(tab)
-    time.sleep(8)
-    key("KEYCODE_DPAD_DOWN", 2, pause=1.2)
-    key("KEYCODE_DPAD_CENTER")
-    time.sleep(6)
-    shot(f"open-from-{tab}")
-    check(f"open-from-{tab}")
-    key("KEYCODE_BACK")
-    time.sleep(2)
+def to_tabs():
+    key("KEYCODE_BACK", pause=0.8)
+    if "tab_" not in focused():
+        key("KEYCODE_BACK", pause=0.8)
 
-# 5. Settings, with the Sync row.
-if not alive():
-    launch()
-tap("top_settings")
-time.sleep(4)
-shot("settings")
-check("settings")
+
+# Everything from here on uses only the remote, the way it's used on the Fire TV.
+key("KEYCODE_DPAD_DOWN")
+time.sleep(1)
+remote("home-start", wait=0.5)
+remote("home-down", "DPAD_DOWN", "DPAD_DOWN")
+remote("home-right", "DPAD_RIGHT", "DPAD_RIGHT")
+to_tabs()
+remote("home-tabs")
+
+for tab in ["live", "sports", "movies", "shows", "mylist"]:
+    remote(f"{tab}-tab", "DPAD_RIGHT", wait=7)
+    remote(f"{tab}-down1", "DPAD_DOWN", wait=1.5)
+    remote(f"{tab}-down2", "DPAD_DOWN", "DPAD_RIGHT", "DPAD_RIGHT", wait=1.5)
+    remote(f"{tab}-up", "DPAD_UP", "DPAD_UP", "DPAD_UP", wait=1.5)
+    to_tabs()
+    log(f"{tab}: back on {focused()}")
+
+# Search: from the tabs, go right to the magnifier and type.
+remote("search-reach", "DPAD_RIGHT", "DPAD_RIGHT", wait=0.5)
+remote("search-open", "DPAD_CENTER", wait=2)
+adb("shell", "input", "text", "wild")
+time.sleep(2)
+hide_keyboard()
+remote("search-typed", wait=2)
+remote("search-results", "DPAD_DOWN", "DPAD_DOWN", wait=1.5)
+to_tabs()
+
+# Settings.
+remote("settings-open", "DPAD_RIGHT", "DPAD_CENTER", wait=3)
+remote("settings-down", "DPAD_DOWN", "DPAD_DOWN", "DPAD_DOWN", wait=1)
+to_tabs()
+
+# Live TV player: open a channel, flip channels, open the channel list, then back out.
+for _ in range(8):
+    key("KEYCODE_DPAD_LEFT", pause=0.3)
+remote("player-live-tab", "DPAD_RIGHT", wait=6)
+remote("player-open", "DPAD_DOWN", "DPAD_CENTER", wait=6)
+remote("player-flip", "DPAD_UP", wait=4)
+remote("player-panel", "DPAD_LEFT", wait=2)
+remote("player-panel-move", "DPAD_DOWN", "DPAD_DOWN", "DPAD_RIGHT", wait=2)
+remote("player-back", "BACK", "BACK", wait=3)
+remote("player-back2", "BACK", wait=2)
+
+# Movies: open a title, then back.
+to_tabs()
+for _ in range(8):
+    key("KEYCODE_DPAD_LEFT", pause=0.3)
+remote("movie-tab", "DPAD_RIGHT", "DPAD_RIGHT", "DPAD_RIGHT", wait=7)
+remote("movie-open", "DPAD_DOWN", "DPAD_DOWN", "DPAD_CENTER", wait=6)
+remote("movie-detail-down", "DPAD_DOWN", "DPAD_DOWN", wait=1.5)
+remote("movie-back", "BACK", wait=3)
+
+# Shows: open a show, then an episode row.
+remote("show-tab", "BACK", "DPAD_RIGHT", wait=6)
+remote("show-open", "DPAD_DOWN", "DPAD_DOWN", "DPAD_CENTER", wait=6)
+remote("show-episodes", "DPAD_DOWN", "DPAD_DOWN", "DPAD_RIGHT", wait=1.5)
+remote("show-back", "BACK", wait=3)
 
 with open(f"{OUT}/logcat.txt", "w") as f:
     f.write(adb("logcat", "-d", "-v", "time", timeout=120).stdout)
