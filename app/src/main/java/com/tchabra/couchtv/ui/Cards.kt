@@ -422,7 +422,26 @@ class PillLayoutManager(private val context: Context) : LinearLayoutManager(cont
             else -> return super.onInterceptFocusSearch(focused, direction)
         }
         val item = findContainingItemView(focused) ?: return super.onInterceptFocusSearch(focused, direction)
-        return findViewByPosition(getPosition(item) + step) ?: focused
+        val next = findViewByPosition(getPosition(item) + step)
+        android.util.Log.w("PILLS", "search $direction from ${getPosition(item)} next=${next != null} | ${st()}")
+        return next ?: focused
+    }
+
+    private fun st(): String = "first=${if (childCount > 0) getPosition(getChildAt(0)!!) else -1}@${getChildAt(0)?.left} n=$childCount focus=${focusedChild?.let { "${getPosition(it)}@${it.left}" }} w=$width"
+    override fun scrollHorizontallyBy(dx: Int, recycler: RecyclerView.Recycler, state: RecyclerView.State): Int {
+        val before = st()
+        val r = super.scrollHorizontallyBy(dx, recycler, state)
+        android.util.Log.w("PILLS", "scroll $dx -> $r | $before | ${st()} | " + Throwable().stackTrace.drop(1).take(14).joinToString(" < ") { "${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}" })
+        return r
+    }
+    override fun onLayoutChildren(recycler: RecyclerView.Recycler, state: RecyclerView.State) {
+        val before = st()
+        super.onLayoutChildren(recycler, state)
+        android.util.Log.w("PILLS", "layout | $before | ${st()} | target=${state.targetScrollPosition}")
+    }
+    override fun scrollToPosition(position: Int) {
+        android.util.Log.w("PILLS", "scrollToPosition $position " + Throwable().stackTrace.drop(1).take(8).joinToString(" < ") { "${it.className.substringAfterLast('.')}.${it.methodName}" })
+        super.scrollToPosition(position)
     }
 
     /** Keeps buttons ready past both edges, so there's always a next one to go to. */

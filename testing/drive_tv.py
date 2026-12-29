@@ -230,6 +230,8 @@ if ONLY == "seasons":
     seasons()
     goto_tab("tab_live")
     remote("live-pills", "DPAD_DOWN", wait=1)
+    if "Sports" not in focused():
+        remote("live-pills-up", "DPAD_UP", wait=1)
     adb("shell", "input", "keyevent", *["KEYCODE_DPAD_RIGHT"] * 30)
     remote("live-pills-held", wait=2)
     goto_tab("top_settings", wait=1)
