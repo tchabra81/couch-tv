@@ -46,6 +46,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -79,12 +80,25 @@ class SearchScreen(host: MainActivity) : Screen(host), CardActions, GameAdapter.
     /** Matching games to channels, which can still be running when a game is picked. */
     private var matchJob: kotlinx.coroutines.Deferred<Map<String, List<GameChannel>>>? = null
 
+    private var pendingGame: Job? = null
+
+    /** Runs [then] once the game's channels are known, only if Search is still on screen; a newer press replaces an older one. */
     private fun withMatches(then: () -> Unit) {
+        pendingGame?.cancel()
         val job = matchJob
-        if (job == null || job.isCompleted) return then()
-        host.lifecycleScope.launch {
-            gameMatches = try { job.await() } catch (e: CancellationException) { gameMatches }
-            then()
+        pendingGame = host.lifecycleScope.launch {
+            if (job != null) {
+                val m = try {
+                    job.await()
+                } catch (e: CancellationException) {
+                    ensureActive()
+                    null
+                } catch (e: Exception) {
+                    null
+                }
+                m?.let { gameMatches = it }
+            }
+            if (host.isCurrent(this@SearchScreen) && host.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) then()
         }
     }
     private var found: Finder.Results = Finder.EMPTY
@@ -103,6 +117,12 @@ class SearchScreen(host: MainActivity) : Screen(host), CardActions, GameAdapter.
         input.isFocusable = false
         input.isFocusableInTouchMode = false
         // Closed with the keyboard's own Back: the box stops taking focus again.
+        input.setOnKeyListener { _, keyCode, event ->
+            if (keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP) {
+                input.post { hideKeyboard() }
+            }
+            false
+        }
         input.setOnFocusChangeListener { _, has ->
             if (!has) input.post {
                 input.isFocusable = false
@@ -181,7 +201,7 @@ class SearchScreen(host: MainActivity) : Screen(host), CardActions, GameAdapter.
             try {
                 Sports.games(Prefs.leagues() + Prefs.myTeams().map { it.first.substringBefore(':') })
                 // Again with today's games, through the same job as typing so a newer search replaces it.
-                if (query.isNotBlank() && host.isCurrent(this@SearchScreen) && searchJob?.isActive != true) {
+                if (query.isNotBlank() && host.isCurrent(this@SearchScreen) && searchJob?.isActive != true && !scroll.hasFocus()) {
                     searchJob = host.lifecycleScope.launch { runSearch() }
                 }
             } catch (e: CancellationException) {

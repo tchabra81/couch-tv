@@ -70,6 +70,10 @@ class MovieActivity : AppCompatActivity(), CardActions {
     private var providerTrailer: String? = null
     private var tmdbTrailer: String? = null
     private var tmdbOn = false
+    /** TMDB filled in the cast and director; the provider's late details leave them alone. */
+    private var tmdbPeople = false
+    /** The file type the provider's details gave for the copy that was opened. */
+    private var baseExt: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -166,7 +170,7 @@ class MovieActivity : AppCompatActivity(), CardActions {
                 androidx.appcompat.app.AlertDialog.Builder(this@MovieActivity)
                     .setTitle("Which copy to play")
                     .setSingleChoiceItems(copies.map { Titles.versionLabel(it) }.toTypedArray(), current) { d, which ->
-                        item = SavedItem.of(copies[which])
+                        item = SavedItem.of(copies[which]).let { picked -> if (picked.id == base?.id && baseExt != null) picked.copy(ext = baseExt) else picked }
                         label()
                         renderProgress()
                         d.dismiss()
@@ -219,6 +223,7 @@ class MovieActivity : AppCompatActivity(), CardActions {
                 d.cast.take(4).joinToString(", ") { it.name }.ifBlank { null }?.let { "Starring  $it" },
                 d.by?.let { "Director  $it" }
             )
+            if (people.isNotEmpty()) tmdbPeople = true
             findViewById<TextView>(R.id.movie_people).apply {
                 text = people.joinToString("   ·   ")
                 isVisible = people.isNotEmpty()
@@ -268,6 +273,7 @@ class MovieActivity : AppCompatActivity(), CardActions {
                 val d = Details.movie(item.id)
                 if (d.name.isNotBlank()) findViewById<TextView>(R.id.movie_title).text = Titles.title(d.name)
                 // These details are for the copy that was opened; leave a different picked copy alone.
+                if (d.ext.isNotBlank()) baseExt = d.ext
                 if (d.ext.isNotBlank() && item.id == base?.id && d.ext != item.ext) item = item.copy(ext = d.ext)
                 providerTrailer = Tmdb.youtubeId(d.trailer)
                 renderTrailer()
@@ -275,7 +281,7 @@ class MovieActivity : AppCompatActivity(), CardActions {
                     d.year, shortDuration(d.duration), d.genre, d.rating?.let { "★ $it" }
                 ).joinToString("  ·  ")
                 if (findViewById<TextView>(R.id.movie_plot).text.isNullOrBlank()) findViewById<TextView>(R.id.movie_plot).text = d.plot.orEmpty()
-                if (findViewById<TextView>(R.id.movie_tagline).isVisible) return@launch
+                if (tmdbPeople) return@launch
                 val people = listOfNotNull(
                     d.director?.takeIf { it.isNotBlank() }?.let { "Director  $it" },
                     d.cast?.takeIf { it.isNotBlank() }?.let { cast ->

@@ -31,7 +31,7 @@ object Titles {
 
     private val cache = ConcurrentHashMap<String, Clean>()
 
-    // Tags that are also English words ("IT: Chapter Two"): only taken off in [brackets], |pipes| or with " - ".
+    // Tags that are also English words: only taken off in capitals, and never from "IT: Chapter…".
     private val WORDLIKE = setOf("IT", "IN", "NO", "AL", "MAX", "TOP", "NEW", "VIP", "UP", "ATV")
     private val THIS_YEAR = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
 
@@ -55,8 +55,8 @@ object Titles {
             val m = PREFIX.find(s) ?: break
             val tag = m.groupValues[1].uppercase()
             if (m.range.first != 0 || tag !in TAGS || m.value.length >= s.length) break
-            // Provider tags are capitals ("EN - ", "US:"); "Up - ..." and "It: ..." are titles.
-            if (m.groupValues[1] != m.groupValues[1].uppercase()) break
+            // Word-like tags only count in capitals: "IT - ..." is Italian, "It: ..." and "Up - ..." are titles.
+            if (tag in WORDLIKE && m.groupValues[1] != tag) break
             // "IT: Chapter Two" is a title, not an Italian tag.
             if (tag in WORDLIKE && Regex("^\\s*${tag}\\s*:\\s*(Chapter|Welcome)", RegexOption.IGNORE_CASE).containsMatchIn(s)) break
             note(tag)
@@ -172,7 +172,7 @@ object Titles {
             when (c.quality) { Quality.UHD -> "4K"; Quality.HD -> "HD"; Quality.SD -> "SD"; null -> null },
             if (c.hdr) "HDR" else null
         )
-        return parts.joinToString(" · ").ifEmpty { m.ext.uppercase() }
+        return parts.joinToString(" · ").ifEmpty { m.ext.uppercase().ifEmpty { "Version" } }
     }
 
     fun versionLabel(m: Movie): String {
