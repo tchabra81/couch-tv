@@ -190,17 +190,30 @@ object Prefs {
         return o.optLong("pos") to o.optLong("dur")
     }
 
-    /** [final] is the save when the player closes; the ones every few seconds while playing aren't. */
-    fun saveProgress(item: SavedItem, posMs: Long, durMs: Long, final: Boolean = false) {
+    /** Which kind of device this is, shown on the others as "Continue from the TV". */
+    const val DEVICE = "TV"
+
+    /** [final] is the save when the player closes; the ones every few seconds while playing aren't.
+     *  [next]: for an episode, the one after it, which waits in Continue watching once this one is finished. */
+    fun saveProgress(item: SavedItem, posMs: Long, durMs: Long, final: Boolean = false, next: SavedItem? = null) {
         if (durMs <= 0) return
         val root = progressRoot()
         val prev = root.optJSONObject(item.key)
         val nearEnd = posMs >= durMs * 0.95 || (durMs > 600_000 && durMs - posMs < 90_000)
         val live = prev != null && !prev.optBoolean("del")
+        val waiting = live && prev!!.optBoolean("next")
         // Paused, or barely moved: nothing worth saving (or sending to other devices).
-        if (!final && !nearEnd && live && kotlin.math.abs(prev!!.optLong("pos") - posMs) < 5_000) return
+        if (!final && !nearEnd && live && !waiting && kotlin.math.abs(prev!!.optLong("pos") - posMs) < 5_000) return
+        // A waiting "next episode" stays put until it's actually been watched for a bit.
+        if (waiting && !nearEnd && posMs < 20_000) return
         if (nearEnd) markWatched(item.key)
-        if ((nearEnd || posMs < 20_000) && !live) return // nothing saved for it, nothing to clear
+        val nextPrev = next?.let { root.optJSONObject(it.key) }
+        val addNext = nearEnd && next != null && !isWatched(next.key) && (nextPrev == null || nextPrev.optBoolean("del"))
+        if ((nearEnd || posMs < 20_000) && !live && !addNext) return // nothing saved for it, nothing to clear
+        val t = maxOf(System.currentTimeMillis(), (prev?.optLong("t") ?: 0L) + 1)
+        if (addNext) {
+            root.put(next!!.key, JSONObject().put("pos", 0).put("dur", 0).put("t", t + 1).put("item", next.toJson()).put("next", true).put("dev", DEVICE))
+        }
         if (nearEnd || posMs < 20_000) {
             // A marker instead of a plain delete, so other devices drop it too.
             root.put(item.key, tombstone(prev))
@@ -210,8 +223,9 @@ object Prefs {
                 JSONObject()
                     .put("pos", posMs)
                     .put("dur", durMs)
-                    .put("t", maxOf(System.currentTimeMillis(), (prev?.optLong("t") ?: 0L) + 1))
+                    .put("t", t)
                     .put("item", item.toJson())
+                    .put("dev", DEVICE)
             )
         }
         if (root.length() > 60) {
@@ -220,7 +234,7 @@ object Prefs {
             keys.take(root.length() - 60).forEach { root.remove(it) }
         }
         sp.edit().putString(pk(KEY_PROGRESS), root.toString()).apply()
-        if (final || nearEnd || !live) touch() else onLocalChangeLater?.invoke()
+        if (final || nearEnd || !live || addNext) touch() else onLocalChangeLater?.invoke()
     }
 
     private fun tombstone(prev: JSONObject?) =
@@ -233,17 +247,21 @@ object Prefs {
         touch()
     }
 
-    data class Resume(val item: SavedItem, val posMs: Long, val durMs: Long)
+    /** [next]: the episode after one that was finished, waiting to be started. [dev]: where it was last watched. */
+    data class Resume(val item: SavedItem, val posMs: Long, val durMs: Long, val next: Boolean = false, val dev: String? = null, val t: Long = 0L)
 
     fun continueWatching(): List<Resume> {
         val root = progressRoot()
-        val out = ArrayList<Pair<Long, Resume>>()
+        val out = ArrayList<Resume>()
         for (k in root.keys()) {
             val o = root.optJSONObject(k) ?: continue
+            if (o.optBoolean("del")) continue
             val item = o.optJSONObject("item")?.let { SavedItem.fromJson(it) } ?: continue
-            out.add(o.optLong("t") to Resume(item, o.optLong("pos"), o.optLong("dur")))
+            val next = o.optBoolean("next")
+            if (!next && o.optLong("dur") <= 0L) continue
+            out.add(Resume(item, if (next) 0L else o.optLong("pos"), o.optLong("dur"), next, o.optString("dev").ifBlank { null }, o.optLong("t")))
         }
-        return out.sortedByDescending { it.first }.map { it.second }
+        return out.sortedByDescending { it.t }
     }
 
     fun clearHistory() {
@@ -451,6 +469,26 @@ object Prefs {
     fun hiddenChannelIds(): Set<String> =
         hiddenChannelCache ?: hiddenChannels().map { it.id }.toSet().also { hiddenChannelCache = it }
 
+    /** Hides or shows many categories at once (Tidy). */
+    fun setCategoriesHidden(kind: Kind, ids: Collection<String>, hidden: Boolean) {
+        val set = HashSet(hiddenCategories(kind))
+        if (hidden) set.addAll(ids) else set.removeAll(ids.toSet())
+        sp.edit().putStringSet(xk("hide_cat_${kind.name}"), set).apply()
+        arrangeVersion++
+        touch("hiddenCats")
+    }
+
+    /** Hides many channels at once (Tidy); favorites are never passed in. */
+    fun hideChannels(items: Collection<SavedItem>) {
+        val list = readList(xk("hidden_channels"))
+        val have = list.map { it.key }.toHashSet()
+        items.forEach { if (have.add(it.key)) list.add(it) }
+        writeList(xk("hidden_channels"), list)
+        hiddenChannelCache = null
+        arrangeVersion++
+        touch("hiddenChannels")
+    }
+
     fun hideChannel(item: SavedItem) {
         val list = readList(xk("hidden_channels"))
         if (list.none { it.key == item.key }) list.add(0, item)
@@ -524,6 +562,39 @@ object Prefs {
         touch("teams")
         return !followed
     }
+
+    // ---- Recent searches and Tidy (synced) ----
+
+    fun recentSearches(): List<String> = try {
+        val arr = JSONArray(sp.getString(xk("searches"), null) ?: "[]")
+        (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotBlank() }
+    } catch (e: Exception) {
+        emptyList()
+    }
+
+    fun addSearch(text: String) {
+        val t = text.trim()
+        if (t.length < 2) return
+        val list = listOf(t) + recentSearches().filterNot { it.equals(t, ignoreCase = true) }
+        sp.edit().putString(xk("searches"), JSONArray(list.take(8)).toString()).apply()
+        touch("searches")
+    }
+
+    fun clearSearches() {
+        sp.edit().putString(xk("searches"), "[]").apply()
+        touch("searches")
+    }
+
+    /** What "Tidy your library" hid, so it can be put back; null when it was never used. */
+    fun tidyRecord(): JSONObject? = sp.getString(xk("tidy"), null)?.let { try { JSONObject(it) } catch (e: Exception) { null } }
+
+    fun setTidyRecord(o: JSONObject) {
+        sp.edit().putString(xk("tidy"), o.toString()).apply()
+        touch("tidy")
+    }
+
+    /** A plan that allows only one stream at a time: Multiview can't work, so it's hidden. */
+    val oneStream: Boolean get() = maxConnections == 1
 
     /** City used to pick local CBS, NBC, ABC and FOX channels for games. */
     var localCity: String

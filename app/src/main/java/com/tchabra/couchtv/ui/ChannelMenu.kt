@@ -17,7 +17,7 @@ object ChannelMenu {
             onChanged()
         }
         if (fav) options += "Reorder Favorites" to { ArrangeActivity.favorites(ctx) }
-        options += "Watch in Multiview" to { MultiViewActivity.open(ctx, listOf(channel), pickNext = true) }
+        if (!Prefs.oneStream) options += "Watch in Multiview" to { MultiViewActivity.open(ctx, listOf(channel), pickNext = true) }
         options += "Hide this channel" to {
             Prefs.hideChannel(channel)
             ctx.toast("Hid ${channel.title}. Bring it back in Settings → Hidden channels.")

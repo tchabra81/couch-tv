@@ -240,7 +240,7 @@ object Xtream {
         if (categories.isEmpty()) catFile.delete()
         val items = ArrayList<Movie>()
         val streams = download(ctx, acc, "vod_streams", "get_vod_streams", force)
-        val wanted = setOf("name", "stream_id", "stream_icon", "category_id", "container_extension", "rating", "added", "year", "releaseDate", "release_date")
+        val wanted = setOf("name", "stream_id", "stream_icon", "category_id", "container_extension", "rating", "added", "year", "releaseDate", "release_date", "tmdb", "tmdb_id")
         forEachObject(streams, wanted) { m ->
             val id = m["stream_id"]?.toIntOrNull() ?: return@forEachObject
             items.add(
@@ -252,7 +252,8 @@ object Xtream {
                     ext = m["container_extension"].nullIfBlank() ?: "mp4",
                     rating = m["rating"].nullIfBlank()?.takeUnless { it == "0" || it == "0.0" },
                     added = m["added"]?.toLongOrNull() ?: 0L,
-                    year = yearOf(m["year"], m["releaseDate"] ?: m["release_date"], m["name"])
+                    year = yearOf(m["year"], m["releaseDate"] ?: m["release_date"], m["name"]),
+                    tmdb = tmdbId(m["tmdb"] ?: m["tmdb_id"])
                 )
             )
         }
@@ -260,6 +261,8 @@ object Xtream {
         if (items.isEmpty()) streams.delete()
         return buildSection(categories, items) { it.categoryId }
     }
+
+    private fun tmdbId(v: String?): String? = v?.trim()?.takeIf { it.length in 1..9 && it.all { c -> c.isDigit() } && it != "0" }
 
     private val YEAR_IN_NAME = Regex("[(\\[ -](19[3-9]\\d|20[0-4]\\d)[)\\]]?\\s*$")
 
@@ -277,7 +280,7 @@ object Xtream {
         if (categories.isEmpty()) catFile.delete()
         val items = ArrayList<Show>()
         val streams = download(ctx, acc, "series", "get_series", force)
-        val wanted = setOf("name", "series_id", "cover", "category_id", "rating", "last_modified", "plot", "genre", "releaseDate", "backdrop_path")
+        val wanted = setOf("name", "series_id", "cover", "category_id", "rating", "last_modified", "plot", "genre", "releaseDate", "backdrop_path", "tmdb", "tmdb_id")
         forEachObject(streams, wanted) { m ->
             val id = m["series_id"]?.toIntOrNull() ?: return@forEachObject
             items.add(
@@ -291,7 +294,8 @@ object Xtream {
                     plot = m["plot"].nullIfBlank(),
                     genre = m["genre"].nullIfBlank(),
                     year = m["releaseDate"]?.take(4)?.takeIf { it.length == 4 },
-                    backdrop = m["backdrop_path"].nullIfBlank()?.takeIf { it.startsWith("http") }
+                    backdrop = m["backdrop_path"].nullIfBlank()?.takeIf { it.startsWith("http") },
+                    tmdb = tmdbId(m["tmdb"] ?: m["tmdb_id"])
                 )
             )
         }
@@ -354,7 +358,9 @@ object Xtream {
         val rating: String?,
         val duration: String?,
         val cast: String?,
-        val director: String?
+        val director: String?,
+        val tmdb: String? = null,
+        val trailer: String? = null
     )
 
     suspend fun movieDetails(acc: Account, id: String): MovieDetails = withContext(Dispatchers.IO) {
@@ -374,7 +380,9 @@ object Xtream {
             rating = info.str("rating")?.takeUnless { it == "0" || it == "0.0" },
             duration = info.str("duration"),
             cast = info.str("cast") ?: info.str("actors"),
-            director = info.str("director")
+            director = info.str("director"),
+            tmdb = tmdbId(info.str("tmdb_id") ?: info.str("tmdb")),
+            trailer = info.str("youtube_trailer") ?: info.str("trailer")
         )
     }
 
@@ -387,7 +395,9 @@ object Xtream {
         val rating: String?,
         val year: String?,
         val seasons: List<Int>,
-        val episodes: Map<Int, List<Episode>>
+        val episodes: Map<Int, List<Episode>>,
+        val tmdb: String? = null,
+        val trailer: String? = null
     )
 
     suspend fun seriesDetails(acc: Account, id: String): SeriesDetails = withContext(Dispatchers.IO) {
@@ -444,7 +454,9 @@ object Xtream {
             rating = info.str("rating")?.takeUnless { it == "0" || it == "0.0" },
             year = (info.str("releaseDate") ?: info.str("release_date") ?: info.str("year"))?.take(4),
             seasons = bySeason.keys.sorted(),
-            episodes = bySeason
+            episodes = bySeason,
+            tmdb = tmdbId(info.str("tmdb") ?: info.str("tmdb_id")),
+            trailer = info.str("youtube_trailer") ?: info.str("trailer")
         )
     }
 

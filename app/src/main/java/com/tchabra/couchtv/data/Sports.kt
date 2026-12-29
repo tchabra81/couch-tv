@@ -128,6 +128,23 @@ object Sports {
         )
     }
 
+    /** A live game that's tight late on. */
+    fun isClose(g: Game): Boolean {
+        if (!g.isLive) return false
+        val a = g.away.score.toIntOrNull() ?: return false
+        val h = g.home.score.toIntOrNull() ?: return false
+        val diff = kotlin.math.abs(a - h)
+        val d = g.detail.uppercase()
+        return when (g.league.path.substringBefore('/')) {
+            "football" -> diff <= 8 && (d.contains("4TH") || d.contains("OT"))
+            "basketball" -> diff <= 6 && Regex("4TH|Q4|OT|2ND HALF|H2").containsMatchIn(d) && !d.contains("Q2")
+            "hockey" -> diff <= 1 && Regex("3RD|OT|SO").containsMatchIn(d)
+            "baseball" -> diff <= 2 && Regex("7TH|8TH|9TH|1\\dTH").containsMatchIn(d)
+            "soccer" -> diff <= 1 && Regex("[789]\\d'|2ND HALF|ET").containsMatchIn(d)
+            else -> false
+        }
+    }
+
     /** What belongs in Home's "Games on now": live, or starting within the next 90 minutes (or any game of a followed team today). */
     fun onNow(games: List<Game>): List<Game> {
         val now = System.currentTimeMillis() / 1000

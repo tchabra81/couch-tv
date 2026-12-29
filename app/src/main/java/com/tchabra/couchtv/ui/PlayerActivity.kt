@@ -10,6 +10,7 @@ import com.tchabra.couchtv.data.SavedItem
 import com.tchabra.couchtv.data.Library
 import com.tchabra.couchtv.data.Kind
 import com.tchabra.couchtv.data.Game
+import com.tchabra.couchtv.data.LiveChannel
 import com.tchabra.couchtv.data.Arrange
 import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -79,6 +80,12 @@ class PlayerActivity : AppCompatActivity() {
     private data class PanelGroup(val id: String, val name: String)
 
     private var panelGroups: List<PanelGroup> = emptyList()
+
+    // Swap and Game Hop: the channel before this one, and the live games list shown with ☰.
+    private var playingSaved: SavedItem? = null
+    private var lastChannel: SavedItem? = null
+    private var gamesMode = false
+    private var liveGames: List<Pair<Game, LiveChannel?>> = emptyList()
     private var panelIndex = 0
     private var panelRows: List<SavedItem> = emptyList()
     private val panelAdapter = PanelAdapter()
@@ -157,7 +164,14 @@ class PlayerActivity : AppCompatActivity() {
         player.prepare()
         player.playWhenReady = true
         if (!isLive && PlayQueue.startPositionMs > 0) toast("Resuming at ${formatDuration(PlayQueue.startPositionMs)}")
-        if (isLive) warmScores()
+        if (isLive) {
+            warmScores()
+            val tips = Prefs.store.getInt("tip.gamehop", 0)
+            if (tips < 3) {
+                Prefs.store.edit().putInt("tip.gamehop", tips + 1).apply()
+                handler.postDelayed({ toast("Tip: ⏪ last channel  ·  ⏩ next live game  ·  ☰ all live games") }, 2500)
+            }
+        }
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -244,6 +258,8 @@ class PlayerActivity : AppCompatActivity() {
         errorView.isVisible = false
         val item = items.getOrNull(index) ?: return
         if (isLive) {
+            if (playingSaved != null && playingSaved?.key != item.saved.key) lastChannel = playingSaved
+            playingSaved = item.saved
             Prefs.addRecentChannel(item.saved)
             showOverlay()
             loadGuide(item)
@@ -400,7 +416,15 @@ class PlayerActivity : AppCompatActivity() {
                     return true
                 }
                 KeyEvent.KEYCODE_MENU -> {
-                    if (event.action == KeyEvent.ACTION_UP) openMultiview()
+                    if (event.action == KeyEvent.ACTION_UP) showGames()
+                    return true
+                }
+                KeyEvent.KEYCODE_MEDIA_REWIND, KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
+                    if (down && event.repeatCount == 0) swapBack()
+                    return true
+                }
+                KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, KeyEvent.KEYCODE_MEDIA_NEXT -> {
+                    if (down && event.repeatCount == 0) nextGame()
                     return true
                 }
                 KeyEvent.KEYCODE_DPAD_LEFT -> {
@@ -478,10 +502,122 @@ class PlayerActivity : AppCompatActivity() {
         scoreView.isVisible = true
     }
 
+    // ---- Swap and Game Hop ----
+
+    /** Tunes a channel, adding it to the up/down list next to the current one if it isn't there. */
+    private fun tuneTo(s: SavedItem) {
+        val at = items.indexOfFirst { it.saved.key == s.key }
+        val index = if (at >= 0) at else {
+            val p = Playback.liveItems(listOf(s)).firstOrNull() ?: return
+            val insertAt = (player.currentMediaItemIndex + 1).coerceIn(0, items.size)
+            items = items.toMutableList().apply { add(insertAt, p) }
+            triedFallback.clear()
+            player.addMediaItem(insertAt, mediaItem(p, fallback = false))
+            insertAt
+        }
+        if (index == player.currentMediaItemIndex) {
+            showOverlay()
+            return
+        }
+        errorView.isVisible = false
+        player.seekTo(index, C.TIME_UNSET)
+        player.prepare()
+        player.playWhenReady = true
+    }
+
+    private fun swapBack() {
+        val back = lastChannel
+        if (back == null) {
+            toast("No last channel yet")
+            return
+        }
+        toast("⇄ ${back.title}")
+        tuneTo(back)
+    }
+
+    /** Live games right now, best first, each with the channel most likely showing it. */
+    private fun computeLiveGames(): List<Pair<Game, LiveChannel?>> {
+        val s = Library.liveSection
+        return Sports.order(Sports.cachedGames().filter { it.isLive })
+            .map { g -> g to s?.let { sec -> Sports.channelsFor(g, sec).firstOrNull { Arrange.isChannelShown(it.channel) }?.channel } }
+            .sortedWith(compareBy<Pair<Game, LiveChannel?>> { if (it.second != null) 0 else 1 }.thenBy { if (Sports.isClose(it.first)) 0 else 1 })
+    }
+
+    private fun currentGameKey(): String? = items.getOrNull(player.currentMediaItemIndex)?.let { Sports.gameOnChannel(it.streamId)?.key }
+
+    private fun nextGame() {
+        val list = computeLiveGames().filter { it.second != null }
+        if (list.isEmpty()) {
+            toast("No live games on your channels right now")
+            return
+        }
+        val at = list.indexOfFirst { it.first.key == currentGameKey() }
+        val pick = list[(at + 1) % list.size]
+        val ch = pick.second ?: return
+        if (ch.id == items.getOrNull(player.currentMediaItemIndex)?.streamId) {
+            toast("This is the only live game on your channels")
+            return
+        }
+        toast("Next game: ${pick.first.away.abbr.ifBlank { pick.first.away.short }} at ${pick.first.home.abbr.ifBlank { pick.first.home.short }}")
+        tuneTo(SavedItem.of(ch))
+    }
+
+    /** ☰: every live game, with OK to switch. Multiview is offered here on plans with more than one stream. */
+    private fun showGames() {
+        overlay.isVisible = false
+        gamesMode = true
+        liveGames = computeLiveGames()
+        panel.isVisible = true
+        panelGroup.text = if (liveGames.isEmpty()) "Live games" else "Live games · ${liveGames.size}"
+        panelSub.text = if (liveGames.isEmpty()) "No games in progress right now" else "OK switch  ·  ⏪ last channel  ·  ⏩ next game"
+        panelRows = liveGames.mapIndexed { i, (g, _) -> SavedItem(Kind.LIVE, "game:$i", g.key, null) } +
+            (if (!Prefs.oneStream) listOf(SavedItem(Kind.LIVE, "multiview", "Open Multiview", null)) else emptyList())
+        panelAdapter.notifyDataSetChanged()
+        val at = liveGames.indexOfFirst { it.first.key == currentGameKey() }.coerceAtLeast(0)
+        panelList.scrollToPosition(at)
+        panelList.post { if (panelRows.isNotEmpty()) panelList.focusRow(at) else panelList.requestFocus() }
+        handler.removeCallbacks(closePanel)
+        handler.postDelayed(closePanel, 30_000)
+        // Scores may be a little old: freshen them, then redraw.
+        lifecycleScope.launch {
+            try {
+                Sports.games(Prefs.leagues() + Prefs.myTeams().map { it.first.substringBefore(':') }, force = true)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                return@launch
+            }
+            if (gamesMode && panel.isVisible) {
+                val fresh = computeLiveGames()
+                if (fresh.size == liveGames.size) {
+                    liveGames = fresh
+                    panelAdapter.notifyItemRangeChanged(0, fresh.size)
+                }
+            }
+        }
+    }
+
+    private fun pickGame(index: Int) {
+        val row = panelRows.getOrNull(index) ?: return
+        if (row.id == "multiview") {
+            hidePanel()
+            openMultiview()
+            return
+        }
+        val ch = liveGames.getOrNull(index)?.second
+        if (ch == null) {
+            toast("Couldn't find this game in your channels. Try Search.")
+            return
+        }
+        hidePanel()
+        tuneTo(SavedItem.of(ch))
+    }
+
     // ---- channel list without leaving the picture ----
 
     private fun showPanel() {
         overlay.isVisible = false
+        gamesMode = false
         val groups = ArrayList<PanelGroup>()
         groups += PanelGroup("queue", "Now playing list")
         if (Prefs.favoritesOf(Kind.LIVE).isNotEmpty()) groups += PanelGroup("fav", "Favorites")
@@ -518,6 +654,7 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun hidePanel() {
         handler.removeCallbacks(closePanel)
+        gamesMode = false
         panel.isVisible = false
         playerView.requestFocus()
     }
@@ -529,6 +666,7 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun showPanelGroup(index: Int, focusPlaying: Boolean = false) {
+        if (gamesMode) return
         val count = panelGroups.size
         if (count == 0) return
         panelIndex = ((index % count) + count) % count
@@ -549,6 +687,7 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun playFromPanel(index: Int) {
+        if (gamesMode) return pickGame(index)
         val g = panelGroups.getOrNull(panelIndex) ?: return
         hidePanel()
         if (g.id == "queue") {
@@ -603,11 +742,13 @@ class PlayerActivity : AppCompatActivity() {
                 if (event.action != KeyEvent.ACTION_DOWN) {
                     keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
                 } else when (keyCode) {
-                    KeyEvent.KEYCODE_DPAD_LEFT -> {
+                    KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> if (gamesMode) {
+                        hidePanel()
+                        true
+                    } else if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
                         showPanelGroup(panelIndex - 1)
                         true
-                    }
-                    KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                    } else {
                         showPanelGroup(panelIndex + 1)
                         true
                     }
@@ -619,6 +760,8 @@ class PlayerActivity : AppCompatActivity() {
 
         override fun onBindViewHolder(h: Holder, position: Int) {
             val item = panelRows[position]
+            if (gamesMode) return bindGame(h, position, item)
+            h.itemView.alpha = 1f
             val playing = items.getOrNull(player.currentMediaItemIndex)?.saved?.key == item.key
             h.num.text = item.subtitle?.removePrefix("Ch ").orEmpty()
             h.name.text = if (playing) "▶  ${item.title}" else item.title
@@ -656,7 +799,40 @@ class PlayerActivity : AppCompatActivity() {
             }
         }
 
+        private fun bindGame(h: Holder, position: Int, row: SavedItem) {
+            h.guideJob?.cancel()
+            h.progress.visibility = View.INVISIBLE
+            h.star.isVisible = false
+            h.logo.dispose()
+            h.logo.setImageDrawable(null)
+            val pair = liveGames.getOrNull(position)
+            if (pair == null) {
+                h.num.text = ""
+                h.logoText.text = "⊞"
+                h.logoText.isVisible = true
+                h.name.text = row.title
+                h.now.text = "Up to four channels at once"
+                h.now.isVisible = true
+                return
+            }
+            val (g, ch) = pair
+            val watching = g.key == currentGameKey()
+            h.num.text = g.league.short
+            h.logoText.text = g.away.abbr.ifBlank { initials(g.away.short) }
+            h.logoText.isVisible = true
+            g.away.logo?.let { url ->
+                h.logoText.isVisible = false
+                h.logo.load(url) { listener(onError = { _, _ -> h.logoText.isVisible = true }) }
+            }
+            val tag = when { watching -> "  ·  WATCHING"; Sports.isClose(g) -> "  ·  CLOSE"; else -> "" }
+            h.name.text = "${g.away.abbr.ifBlank { g.away.short }} ${g.away.score}  –  ${g.home.score} ${g.home.abbr.ifBlank { g.home.short }}$tag"
+            h.now.text = "${g.detail}  ·  " + (ch?.let { c -> "▶ ${if (c.num > 0) "${c.num} " else ""}${c.name}" } ?: "Not on your channels")
+            h.now.isVisible = true
+            h.itemView.alpha = if (ch == null) 0.55f else 1f
+        }
+
         override fun onViewRecycled(holder: Holder) {
+            holder.itemView.alpha = 1f
             holder.guideJob?.cancel()
         }
     }
@@ -671,10 +847,13 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun saveProgress(final: Boolean = false) {
         if (isLive || !::player.isInitialized) return
-        val item = items.getOrNull(player.currentMediaItemIndex) ?: return
+        val index = player.currentMediaItemIndex
+        val item = items.getOrNull(index) ?: return
         val duration = player.duration
         if (duration == C.TIME_UNSET || duration <= 0) return
-        Prefs.saveProgress(item.saved, player.currentPosition, duration, final)
+        // The episode after this one waits in Continue watching on every device once this one is done.
+        val next = items.getOrNull(index + 1)?.saved?.takeIf { item.saved.kind == Kind.EPISODE && it.kind == Kind.EPISODE && it.parentId == item.saved.parentId }
+        Prefs.saveProgress(item.saved, player.currentPosition, duration, final, next)
     }
 
     override fun onStart() {

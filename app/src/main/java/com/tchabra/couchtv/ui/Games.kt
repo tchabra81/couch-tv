@@ -257,7 +257,7 @@ object GameActions {
                 onChanged()
             }
         }
-        matches[g.key]?.firstOrNull()?.let { m ->
+        matches[g.key]?.firstOrNull()?.takeIf { !Prefs.oneStream }?.let { m ->
             options += "Watch in Multiview" to {
                 MultiViewActivity.open(host, listOf(SavedItem.of(m.channel)), pickNext = true)
             }

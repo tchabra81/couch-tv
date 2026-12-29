@@ -8,5 +8,7 @@ class CouchApp : Application() {
         super.onCreate()
         Prefs.init(this)
         com.tchabra.couchtv.data.Sync.init()
+        com.tchabra.couchtv.data.Tmdb.init(this)
+        com.tchabra.couchtv.data.Teams.init(cacheDir)
     }
 }

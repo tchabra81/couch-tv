@@ -33,7 +33,8 @@ data class Movie(
     val ext: String,
     val rating: String?,
     val added: Long = 0L,
-    val year: Int = 0
+    val year: Int = 0,
+    val tmdb: String? = null
 )
 
 data class Show(
@@ -46,7 +47,8 @@ data class Show(
     val plot: String? = null,
     val genre: String? = null,
     val year: String? = null,
-    val backdrop: String? = null
+    val backdrop: String? = null,
+    val tmdb: String? = null
 )
 
 data class Episode(
@@ -85,7 +87,10 @@ data class SavedItem(
     val parentId: String? = null,
     val subtitle: String? = null,
     /** Short tag such as "S2 E4" for an episode. */
-    val label: String? = null
+    val label: String? = null,
+    /** Movies and shows: the year and TMDB id when known, for pictures and details. */
+    val year: Int = 0,
+    val tmdb: String? = null
 ) {
     val key: String get() = "${kind.name}:$id"
 
@@ -99,6 +104,8 @@ data class SavedItem(
         parentId?.takeIf { it.isNotBlank() }?.let { put("parent", it) }
         subtitle?.takeIf { it.isNotBlank() }?.let { put("sub", it) }
         label?.takeIf { it.isNotBlank() }?.let { put("label", it) }
+        if (year > 0) put("year", year)
+        tmdb?.takeIf { it.isNotBlank() }?.let { put("tmdb", it) }
     }
 
     companion object {
@@ -111,7 +118,9 @@ data class SavedItem(
                 ext = o.optString("ext").ifBlank { null },
                 parentId = o.optString("parent").ifBlank { null },
                 subtitle = o.optString("sub").ifBlank { null },
-                label = o.optString("label").ifBlank { null }
+                label = o.optString("label").ifBlank { null },
+                year = o.optInt("year", 0),
+                tmdb = o.optString("tmdb").ifBlank { null }
             )
         } catch (e: Exception) {
             null
@@ -123,8 +132,8 @@ data class SavedItem(
         )
 
         /** parentId carries the category, for "More like this". */
-        fun of(m: Movie) = SavedItem(Kind.MOVIE, m.id.toString(), m.name, m.icon, ext = m.ext, parentId = m.categoryId)
+        fun of(m: Movie) = SavedItem(Kind.MOVIE, m.id.toString(), m.name, m.icon, ext = m.ext, parentId = m.categoryId, year = m.year, tmdb = m.tmdb)
 
-        fun of(s: Show) = SavedItem(Kind.SERIES, s.id.toString(), s.name, s.cover, parentId = s.categoryId)
+        fun of(s: Show) = SavedItem(Kind.SERIES, s.id.toString(), s.name, s.cover, parentId = s.categoryId, year = s.year?.toIntOrNull() ?: 0, tmdb = s.tmdb)
     }
 }
