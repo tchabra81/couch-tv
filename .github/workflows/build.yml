@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
     # The Windows and iPhone apps, the sync service and artwork have their own builds.
-    paths-ignore: ["apps/**", "sync/**", "art/**", "testing/**", ".github/workflows/apps.yml", ".github/workflows/tv-test.yml", "**.md"]
+    paths-ignore: ["apps/**", "sync/**", "art/**", "testing/**", ".github/workflows/apps.yml", ".github/workflows/tv-test.yml", ".github/workflows/tv-check.yml", "**.md"]
   workflow_dispatch:
 
 permissions:
