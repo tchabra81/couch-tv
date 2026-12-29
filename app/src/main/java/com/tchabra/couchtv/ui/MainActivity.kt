@@ -61,6 +61,8 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Prefs.init(this)
+        // Testing on a virtual TV only: a stand-in for the Couch TV service, on the computer running it.
+        intent.getStringExtra("service")?.let { com.tchabra.couchtv.data.Tmdb.useTestService(it) }
         if (Prefs.account == null) {
             startActivity(Intent(this, LoginActivity::class.java))
             finish()

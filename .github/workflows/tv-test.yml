@@ -2,6 +2,11 @@ name: Test the TV app on a virtual Android TV
 
 on:
   workflow_dispatch:
+    inputs:
+      build:
+        description: "Build the app from this branch instead of using the latest release"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -13,9 +18,22 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Get the latest APK
+        if: ${{ !inputs.build }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release download --repo ${{ github.repository }} --pattern CouchTV.apk
+      - uses: actions/setup-java@v4
+        if: ${{ inputs.build }}
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        if: ${{ inputs.build }}
+      - name: Build the APK from this branch (temporary key)
+        if: ${{ inputs.build }}
+        run: |
+          ./gradlew assembleRelease --no-daemon --console=plain
+          cp app/build/outputs/apk/release/app-release.apk CouchTV.apk
       - name: Start the pretend provider
         run: nohup python3 testing/mock_xtream.py 8000 10.0.2.2 > mock.log 2>&1 &
       - name: Enable KVM

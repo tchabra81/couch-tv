@@ -25,7 +25,16 @@ import java.util.concurrent.ConcurrentHashMap
  * the key). Lookups are batched and kept on the TV, so each title is looked up once.
  */
 object Tmdb {
-    private const val BASE = "https://couch-tv-sync.ty-chabra.workers.dev"
+    private const val SERVICE = "https://couch-tv-sync.ty-chabra.workers.dev"
+    private val BASE: String get() = Prefs.store.getString("dev.service", null) ?: SERVICE
+
+    /** Points pictures and details at a stand-in service, for the virtual TV test. Only the emulator's host is accepted. */
+    fun useTestService(url: String) {
+        if (!Regex("^http://10\\.0\\.2\\.2:\\d{2,5}$").matches(url)) return
+        Prefs.store.edit().putString("dev.service", url).putLong("tmdb.at", 0L).apply()
+        art.clear()
+        scope.launch { check(true) }
+    }
     private const val DAY = 86_400_000L
 
     data class Brief(val id: Int, val title: String, val year: Int, val poster: String?, val backdrop: String?, val rating: Double?, val overview: String?)

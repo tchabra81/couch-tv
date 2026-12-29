@@ -116,7 +116,8 @@ def check(label):
 
 
 def launch():
-    adb("shell", "monkey", "-p", PKG, "-c", "android.intent.category.LEANBACK_LAUNCHER", "1")
+    # The "service" extra points posters and details at the pretend provider's stand-in TMDB.
+    adb("shell", "am", "start", "-n", f"{PKG}/.ui.MainActivity", "--es", "service", "http://10.0.2.2:8000")
     time.sleep(6)
 
 
@@ -209,14 +210,18 @@ for tab in ["tab_live", "tab_sports", "tab_movies", "tab_shows", "tab_mylist"]:
     remote(f"{n}-up", "DPAD_UP", "DPAD_UP", "DPAD_UP", "DPAD_UP", "DPAD_UP", wait=1.5)
     remote(f"{n}-back", "BACK", wait=1)
 
-# Search: open it, type, browse the results.
+# Search: type "wild" with the letters on screen (a b c d e f / g h i j k l / ...), then browse the results.
 goto_tab("top_search", wait=1)
 remote("search-open", "DPAD_CENTER", wait=2)
-adb("shell", "input", "text", "wild")
-time.sleep(2)
-hide_keyboard()
-remote("search-typed", wait=2)
-remote("search-results", "DPAD_DOWN", "DPAD_DOWN", wait=1.5)
+remote("search-w", "DPAD_RIGHT", "DPAD_RIGHT", "DPAD_RIGHT", "DPAD_RIGHT", "DPAD_DOWN", "DPAD_DOWN", "DPAD_DOWN", "DPAD_CENTER", wait=0.5)
+remote("search-i", "DPAD_UP", "DPAD_UP", "DPAD_LEFT", "DPAD_LEFT", "DPAD_CENTER", wait=0.5)
+remote("search-l", "DPAD_RIGHT", "DPAD_RIGHT", "DPAD_RIGHT", "DPAD_CENTER", wait=0.5)
+remote("search-d", "DPAD_UP", "DPAD_LEFT", "DPAD_LEFT", "DPAD_CENTER", wait=4)
+remote("search-results", "DPAD_RIGHT", "DPAD_RIGHT", "DPAD_RIGHT", wait=1.5)
+remote("search-results-down", "DPAD_DOWN", "DPAD_DOWN", wait=1.5)
+remote("search-back-to-letters", "BACK", wait=1)
+# A typo: clear, then "wlid" should still find "Wild ..." titles.
+remote("search-clear", "DPAD_DOWN", "DPAD_DOWN", "DPAD_DOWN", "DPAD_DOWN", "DPAD_DOWN", "DPAD_DOWN", "DPAD_RIGHT", "DPAD_RIGHT", "DPAD_RIGHT", "DPAD_CENTER", wait=1)
 remote("search-back", "BACK", "BACK", wait=1.5)
 
 # Settings, including the Sync row.
@@ -249,6 +254,68 @@ remote("show-back", "BACK", wait=3)
 goto_tab("tab_sports")
 remote("sports-game", "DPAD_DOWN", "DPAD_CENTER", wait=3)
 remote("sports-game-back", "BACK", wait=2)
+
+# ---- New this round ----
+
+# Movies: smart rows (Popular this week with numbers), a movie page with versions, the trailer and "Wrong match?".
+goto_tab("tab_movies", wait=10)
+remote("smart-rows", "DPAD_DOWN", wait=2)
+remote("smart-rows-2", "DPAD_DOWN", wait=2)
+remote("smart-movie", "DPAD_CENTER", wait=7)
+remote("smart-movie-trailer", "DPAD_RIGHT", wait=1)
+remote("trailer-open", "DPAD_CENTER", wait=8)
+remote("trailer-pause", "DPAD_CENTER", wait=2)
+remote("trailer-skip", "DPAD_RIGHT", wait=2)
+remote("trailer-back", "BACK", wait=3)
+remote("movie-versions", "DPAD_DOWN", wait=1.5)
+remote("movie-wrong-match", "MENU", wait=4)
+remote("movie-wrong-match-back", "BACK", wait=1.5)
+remote("movie-back2", "BACK", wait=3)
+
+# Live TV: Swap and Game Hop.
+goto_tab("tab_live")
+remote("hop-open", "DPAD_DOWN", "DPAD_CENTER", "DPAD_CENTER", wait=7)
+remote("hop-flip", "DPAD_UP", wait=4)
+remote("hop-swap", "MEDIA_REWIND", wait=4)
+remote("hop-next-game", "MEDIA_FAST_FORWARD", wait=4)
+remote("hop-games", "MENU", wait=4)
+remote("hop-games-move", "DPAD_DOWN", wait=1)
+remote("hop-games-close", "DPAD_RIGHT", wait=1)
+remote("hop-back", "BACK", "BACK", wait=3)
+
+# Home: the Tidy suggestion, then Tidy itself (look inside a group, then hide).
+goto_tab("tab_home")
+remote("home-tidy", "DPAD_DOWN", "DPAD_DOWN", wait=2)
+remote("tidy-open", "DPAD_CENTER", wait=6)
+remote("tidy-group", "MENU", wait=2)
+remote("tidy-group-back", "BACK", wait=1)
+remote("tidy-hide-button", "DPAD_UP", wait=1)
+remote("tidy-apply", "DPAD_CENTER", wait=4)
+
+# Settings: TMDB status, Undo Tidy, Follow teams.
+goto_tab("top_settings", wait=1)
+remote("settings2-open", "DPAD_CENTER", wait=3)
+remote("settings2-tmdb", "DPAD_DOWN", "DPAD_DOWN", "DPAD_DOWN", wait=1)
+remote("settings2-tmdb-open", "DPAD_CENTER", wait=4)
+remote("settings2-tmdb-close", "BACK", wait=1)
+remote("settings2-left", "DPAD_LEFT", wait=1)
+for i in range(8):
+    remote(f"settings2-down{i}", "DPAD_DOWN", wait=0.6)
+    f = focused()
+    if "set_untidy" in f:
+        remote("untidy-open", "DPAD_CENTER", wait=2)
+        remote("untidy-confirm", "DPAD_RIGHT", "DPAD_CENTER", wait=3)
+    if "set_teams" in f:
+        remote("teams-open", "DPAD_CENTER", wait=8)
+        remote("teams-list", "DPAD_DOWN", wait=1)
+        remote("teams-follow", "DPAD_CENTER", wait=1)
+        remote("teams-league", "DPAD_UP", "DPAD_RIGHT", wait=6)
+        remote("teams-back", "BACK", wait=2)
+        break
+
+# Home again: My teams row and, if the team is playing, the team on top.
+goto_tab("tab_home", wait=8)
+remote("home-teams", "DPAD_DOWN", "DPAD_DOWN", wait=2)
 
 with open(f"{OUT}/logcat.txt", "w") as f:
     f.write(adb("logcat", "-d", "-v", "time", timeout=120).stdout)
