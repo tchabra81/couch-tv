@@ -69,7 +69,7 @@ object Finder {
         val mvScore = mvRaw.associate { it.first.id to it.second }
         val mv = Titles.oneEach(mvRaw.map { it.first }).take(60)
         val cands = listOfNotNull(
-            gm.firstOrNull()?.let { Hit.GameHit(it.first, it.second + if (it.first.isLive) 6 else 2) },
+            gm.firstOrNull()?.let { Hit.GameHit(it.first, it.second + if (it.second >= 100) (if (it.first.isLive) 6 else 2) else 0) },
             ch.firstOrNull()?.let { Hit.ChannelHit(it.first, it.second + if (q.digits) 10 else 0) },
             mv.firstOrNull()?.let { Hit.MovieHit(it, mvScore[it.id] ?: 0.0) },
             sh.firstOrNull()?.let { Hit.ShowHit(it.first, it.second) }

@@ -588,6 +588,8 @@ class PlayerActivity : AppCompatActivity() {
         liveGames = computeLiveGames()
         overlay.isVisible = false
         gamesMode = true
+        findViewById<View>(R.id.panel_left).visibility = View.INVISIBLE
+        findViewById<View>(R.id.panel_right).visibility = View.INVISIBLE
         panel.isVisible = true
         panelGroup.text = if (liveGames.isEmpty()) "Live games" else "Live games · ${liveGames.size}"
         panelSub.text = if (liveGames.isEmpty()) "No games in progress right now" else "OK switch  ·  ⏪ last channel  ·  ⏩ next game"
@@ -637,6 +639,8 @@ class PlayerActivity : AppCompatActivity() {
     private fun showPanel() {
         overlay.isVisible = false
         gamesMode = false
+        findViewById<View>(R.id.panel_left).visibility = View.VISIBLE
+        findViewById<View>(R.id.panel_right).visibility = View.VISIBLE
         val groups = ArrayList<PanelGroup>()
         groups += PanelGroup("queue", "Now playing list")
         if (Prefs.favoritesOf(Kind.LIVE).isNotEmpty()) groups += PanelGroup("fav", "Favorites")

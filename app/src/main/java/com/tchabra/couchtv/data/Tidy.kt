@@ -49,7 +49,7 @@ object Tidy {
         val adult = Group("adult", "Adult", "Hidden by default", true)
         val replay = Group("replay", "Replays & 24/7", "24/7 channels, PPV, event replays", false)
         val empty = Group("empty", "Nearly empty", "Categories with fewer than 3 titles", true)
-        val dupes = Group("dupes", "Duplicate channels", "Extra HD / FHD / 4K copies of the same channel; your favorites stay", true)
+        val dupes = Group("dupes", "Duplicate channels", "Extra HD, FHD and 4K copies", true)
         val favIds = Prefs.favoritesOf(Kind.LIVE).map { it.id }.toSet()
         val used = favIds + Prefs.recentChannels().map { it.id }
         fun scan(kind: Kind, cats: List<Category>, items: (String) -> List<Any>, idOf: (Any) -> Int) {
