@@ -122,6 +122,8 @@ class BrowseScreen(host: MainActivity, private val kind: Kind) : Screen(host), C
     override fun onShown() {
         Tmdb.addListener(artArrived)
         artArrived()
+        // "Under 100 min" needs TMDB, which may have been switched on since.
+        if (kind == Kind.MOVIE && moodChips.size != Moods.available().size) buildMoodChips()
         if (!loaded && !loading) load(false) else if (!rebuildIfArranged()) refreshMyList()
     }
 

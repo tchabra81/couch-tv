@@ -150,6 +150,9 @@ def tmdb(path, q, body):
         name = q.get("list", [""])[0]
         order = list(range(0, 40)) if name == "trending" else list(range(40, 100))
         return {"results": [brief(i) for i in order]}
+    if path == "/tmdb/discover":
+        start = {"funny": 100, "scary": 140, "date": 180}.get(q.get("mood", [""])[0], 200)
+        return {"results": [brief(i) for i in range(start, start + 30)]}
     if path == "/tmdb/similar":
         return {"results": [brief(i) for i in range(10, 30)]}
     if path == "/tmdb/details":

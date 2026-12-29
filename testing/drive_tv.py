@@ -272,6 +272,25 @@ remote("movie-wrong-match", "MENU", wait=4)
 remote("movie-wrong-match-back", "BACK", wait=1.5)
 remote("movie-back2", "BACK", wait=3)
 
+# Movies: In the mood for… and Surprise me.
+goto_tab("tab_movies", wait=6)
+remote("mood-chips", "DPAD_DOWN", "DPAD_DOWN", wait=1)
+remote("mood-pick", "DPAD_CENTER", wait=4)
+remote("mood-back-to-chips", "DPAD_UP", "DPAD_UP", wait=1)
+remote("mood-next", "DPAD_RIGHT", "DPAD_RIGHT", "DPAD_RIGHT", "DPAD_RIGHT", "DPAD_CENTER", wait=4)
+remote("surprise-chip", "DPAD_UP", "DPAD_UP", "DPAD_UP", "DPAD_RIGHT", "DPAD_RIGHT", "DPAD_RIGHT", wait=1)
+remote("surprise-open", "DPAD_CENTER", wait=6)
+remote("surprise-spin", "MEDIA_FAST_FORWARD", wait=5)
+remote("surprise-more", "MENU", wait=5)
+remote("surprise-more-back", "BACK", wait=2)
+remote("surprise-back", "BACK", wait=2)
+
+# Home: Surprise me next to the top title.
+goto_tab("tab_home", wait=4)
+remote("home-surprise", "DPAD_DOWN", "DPAD_RIGHT", "DPAD_RIGHT", wait=1)
+remote("home-surprise-open", "DPAD_CENTER", wait=6)
+remote("home-surprise-back", "BACK", wait=2)
+
 # Live TV: Swap and Game Hop.
 goto_tab("tab_live")
 remote("hop-open", "DPAD_DOWN", "DPAD_CENTER", "DPAD_CENTER", wait=7)
@@ -299,9 +318,16 @@ remote("settings2-tmdb", "DPAD_DOWN", "DPAD_DOWN", "DPAD_DOWN", wait=1)
 remote("settings2-tmdb-open", "DPAD_CENTER", wait=4)
 remote("settings2-tmdb-close", "BACK", wait=1)
 remote("settings2-left", "DPAD_LEFT", wait=1)
-for i in range(8):
+for i in range(10):
     remote(f"settings2-down{i}", "DPAD_DOWN", wait=0.6)
     f = focused()
+    if "set_edit_home" in f:
+        remote("edithome-open", "DPAD_CENTER", wait=3)
+        remote("edithome-hide", "DPAD_CENTER", wait=1)
+        remote("edithome-pick", "DPAD_DOWN", "MENU", wait=1)
+        remote("edithome-move", "DPAD_DOWN", "DPAD_DOWN", wait=1)
+        remote("edithome-drop", "DPAD_CENTER", wait=1)
+        remote("edithome-back", "BACK", wait=2)
     if "set_untidy" in f:
         remote("untidy-open", "DPAD_CENTER", wait=2)
         remote("untidy-confirm", "DPAD_RIGHT", "DPAD_CENTER", wait=3)
