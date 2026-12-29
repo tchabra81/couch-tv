@@ -422,26 +422,7 @@ class PillLayoutManager(private val context: Context) : LinearLayoutManager(cont
             else -> return super.onInterceptFocusSearch(focused, direction)
         }
         val item = findContainingItemView(focused) ?: return super.onInterceptFocusSearch(focused, direction)
-        val next = findViewByPosition(getPosition(item) + step)
-        android.util.Log.w("PILLS", "search $direction from ${getPosition(item)} next=${next != null} | ${st()}")
-        return next ?: focused
-    }
-
-    private fun st(): String = "first=${if (childCount > 0) getPosition(getChildAt(0)!!) else -1}@${getChildAt(0)?.left} n=$childCount focus=${focusedChild?.let { "${getPosition(it)}@${it.left}" }} w=$width"
-    override fun scrollHorizontallyBy(dx: Int, recycler: RecyclerView.Recycler, state: RecyclerView.State): Int {
-        val before = st()
-        val r = super.scrollHorizontallyBy(dx, recycler, state)
-        android.util.Log.w("PILLS", "scroll $dx -> $r | $before | ${st()} | " + Throwable().stackTrace.drop(1).take(14).joinToString(" < ") { "${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}" })
-        return r
-    }
-    override fun onLayoutChildren(recycler: RecyclerView.Recycler, state: RecyclerView.State) {
-        val before = st()
-        super.onLayoutChildren(recycler, state)
-        android.util.Log.w("PILLS", "layout | $before | ${st()} | target=${state.targetScrollPosition}")
-    }
-    override fun scrollToPosition(position: Int) {
-        android.util.Log.w("PILLS", "scrollToPosition $position " + Throwable().stackTrace.drop(1).take(8).joinToString(" < ") { "${it.className.substringAfterLast('.')}.${it.methodName}" })
-        super.scrollToPosition(position)
+        return findViewByPosition(getPosition(item) + step) ?: focused
     }
 
     /** Keeps buttons ready past both edges, so there's always a next one to go to. */
@@ -450,9 +431,21 @@ class PillLayoutManager(private val context: Context) : LinearLayoutManager(cont
         extraLayoutSpace[1] = context.dp(480)
     }
 
-    /** Scrolls straight away: a held button would outrun a smooth scroll. */
-    override fun requestChildRectangleOnScreen(parent: RecyclerView, child: View, rect: Rect, immediate: Boolean, focusedChildVisible: Boolean): Boolean =
-        super.requestChildRectangleOnScreen(parent, child, rect, true, focusedChildVisible)
+    /**
+     * Brings the button into view with a bit of the next one showing. Worked out from the button's own edges: the
+     * default also subtracts its scrollX, which for one-line centered text is about half a million pixels, so the
+     * row would shoot back to its start. No animation: a held button would outrun it.
+     */
+    override fun requestChildRectangleOnScreen(parent: RecyclerView, child: View, rect: Rect, immediate: Boolean, focusedChildVisible: Boolean): Boolean {
+        val peek = context.dp(48)
+        val start = child.left - peek - parent.paddingLeft
+        val end = child.right + peek - (parent.width - parent.paddingRight)
+        val dx = if (start < 0) start else if (end > 0) minOf(end, start) else 0
+        if (dx == 0) return false
+        parent.stopScroll()
+        parent.scrollBy(dx, 0)
+        return true
+    }
 }
 
 /** Focus a card inside a horizontal row once it's laid out. */
