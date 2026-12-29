@@ -29,7 +29,7 @@ import kotlinx.coroutines.launch
 /** "Surprise me": one unwatched, well-rated movie, ready to play. ⏩ (or Spin again) picks another; ☰ opens its page. */
 class SurpriseActivity : AppCompatActivity() {
     companion object {
-        private const val SPIN = "⏩  Spin again"
+        private const val SPIN = "Spin again"
 
         fun open(ctx: Context) = ctx.startActivity(Intent(ctx, SurpriseActivity::class.java))
     }
@@ -63,7 +63,7 @@ class SurpriseActivity : AppCompatActivity() {
         findViewById<View>(R.id.movie_people).isVisible = false
         findViewById<TextView>(R.id.movie_crumb).text = "Surprise me"
         findViewById<TextView>(R.id.movie_credit).apply {
-            text = "⏩ spin again  ·  ☰ more about it"
+            text = "▶▶ spin again  ·  ☰ more about it"
             isVisible = true
         }
         val play = findViewById<TextView>(R.id.movie_play)
@@ -72,7 +72,7 @@ class SurpriseActivity : AppCompatActivity() {
         spinButton = findViewById(R.id.movie_restart)
         spinButton.apply {
             text = SPIN
-            setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, 0, 0)
+            setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_dice, 0, 0, 0)
             isVisible = true
             setOnClickListener { spin() }
         }

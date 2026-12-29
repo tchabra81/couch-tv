@@ -272,16 +272,21 @@ remote("movie-wrong-match", "MENU", wait=4)
 remote("movie-wrong-match-back", "BACK", wait=1.5)
 remote("movie-back2", "BACK", wait=3)
 
-# Movies: In the mood for… and Surprise me.
+# Movies: In the mood for… and Surprise me. Down goes to the first poster; Up from there to the moods.
 goto_tab("tab_movies", wait=6)
-remote("mood-chips", "DPAD_DOWN", "DPAD_DOWN", wait=1)
-remote("mood-pick", "DPAD_CENTER", wait=4)
-remote("mood-back-to-chips", "DPAD_UP", "DPAD_UP", wait=1)
-remote("mood-next", "DPAD_RIGHT", "DPAD_RIGHT", "DPAD_RIGHT", "DPAD_RIGHT", "DPAD_CENTER", wait=4)
-remote("mood-off", "DPAD_UP", "DPAD_UP", "DPAD_CENTER", wait=3)
-remote("mood-leave-early", "DPAD_CENTER", "DPAD_UP", wait=4)
-remote("mood-return", "DPAD_DOWN", wait=1)
-remote("surprise-chip", "DPAD_UP", "DPAD_UP", "DPAD_UP", "DPAD_RIGHT", "DPAD_RIGHT", "DPAD_RIGHT", wait=1)
+remote("mood-chips", "DPAD_DOWN", "DPAD_UP", wait=1)
+for _ in range(9):
+    if "Funny" in focused(): break
+    key("DPAD_LEFT")
+remote("mood-pick", "DPAD_CENTER", wait=5)
+remote("mood-back-to-chips", "DPAD_UP", wait=1)
+remote("mood-next", "DPAD_RIGHT", "DPAD_RIGHT", "DPAD_CENTER", wait=5)
+remote("mood-again", "DPAD_UP", wait=1)
+remote("mood-leave-early", "DPAD_RIGHT", "DPAD_CENTER", "DPAD_UP", wait=5)
+for _ in range(5):
+    if "ctl_surprise" in focused(): break
+    key("DPAD_RIGHT")
+remote("surprise-chip", wait=0.5)
 remote("surprise-open", "DPAD_CENTER", wait=6)
 remote("surprise-spin", "MEDIA_FAST_FORWARD", wait=5)
 remote("surprise-spin-fast", "MEDIA_FAST_FORWARD", "MEDIA_FAST_FORWARD", "MEDIA_FAST_FORWARD", wait=5)

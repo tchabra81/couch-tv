@@ -169,7 +169,7 @@ class PlayerActivity : AppCompatActivity() {
             val tips = Prefs.store.getInt("tip.gamehop", 0)
             if (tips < 3) {
                 Prefs.store.edit().putInt("tip.gamehop", tips + 1).apply()
-                handler.postDelayed({ toast("Tip: ⏪ last channel  ·  ⏩ next live game  ·  ☰ all live games") }, 2500)
+                handler.postDelayed({ toast("Tip: ◀◀ last channel  ·  ▶▶ next live game  ·  ☰ all live games") }, 2500)
             }
         }
 
@@ -610,7 +610,7 @@ class PlayerActivity : AppCompatActivity() {
         findViewById<View>(R.id.panel_right).visibility = View.INVISIBLE
         panel.isVisible = true
         panelGroup.text = if (liveGames.isEmpty()) "Live games" else "Live games · ${liveGames.size}"
-        panelSub.text = if (liveGames.isEmpty()) "No games in progress right now" else "OK switch  ·  ⏪ last channel  ·  ⏩ next game"
+        panelSub.text = if (liveGames.isEmpty()) "No games in progress right now" else "OK switch  ·  ◀◀ last channel  ·  ▶▶ next game"
         panelRows = liveGames.mapIndexed { i, (g, _) -> SavedItem(Kind.LIVE, "game:$i", g.key, null) } +
             (if (!Prefs.oneStream) listOf(SavedItem(Kind.LIVE, "multiview", "Open Multiview", null)) else emptyList())
         panelAdapter.notifyDataSetChanged()
@@ -806,6 +806,7 @@ class PlayerActivity : AppCompatActivity() {
             if (gamesMode) return bindGame(h, position, item)
             h.itemView.alpha = 1f
             val playing = items.getOrNull(player.currentMediaItemIndex)?.saved?.key == item.key
+            h.num.isVisible = true
             h.num.text = item.subtitle?.removePrefix("Ch ").orEmpty()
             h.name.text = if (playing) "▶  ${item.title}" else item.title
             h.star.isVisible = Prefs.isFavorite(item.key)
@@ -844,13 +845,14 @@ class PlayerActivity : AppCompatActivity() {
 
         private fun bindGame(h: Holder, position: Int, row: SavedItem) {
             h.guideJob?.cancel()
-            h.progress.visibility = View.INVISIBLE
+            // No channel number or guide bar here, so the score gets the whole row.
+            h.progress.visibility = View.GONE
+            h.num.isVisible = false
             h.star.isVisible = false
             h.logo.dispose()
             h.logo.setImageDrawable(null)
             val pair = liveGames.getOrNull(position)
             if (pair == null) {
-                h.num.text = ""
                 h.logoText.text = "⊞"
                 h.logoText.isVisible = true
                 h.name.text = row.title
@@ -860,7 +862,6 @@ class PlayerActivity : AppCompatActivity() {
             }
             val (g, ch) = pair
             val watching = g.key == currentGameKey()
-            h.num.text = g.league.short
             h.logoText.text = g.away.abbr.ifBlank { initials(g.away.short) }
             h.logoText.isVisible = true
             g.away.logo?.let { url ->
@@ -869,7 +870,7 @@ class PlayerActivity : AppCompatActivity() {
             }
             val tag = when { watching -> "  ·  WATCHING"; Sports.isClose(g) -> "  ·  CLOSE"; else -> "" }
             h.name.text = "${g.away.abbr.ifBlank { g.away.short }} ${g.away.score}  –  ${g.home.score} ${g.home.abbr.ifBlank { g.home.short }}$tag"
-            h.now.text = "${g.detail}  ·  " + (ch?.let { c -> "▶ ${if (c.num > 0) "${c.num} " else ""}${c.name}" } ?: "Not on your channels")
+            h.now.text = "${g.league.short}  ·  ${g.detail}  ·  " + (ch?.let { c -> "▶ ${if (c.num > 0) "${c.num} " else ""}${c.name}" } ?: "Not on your channels")
             h.now.isVisible = true
             h.itemView.alpha = if (ch == null) 0.55f else 1f
         }
