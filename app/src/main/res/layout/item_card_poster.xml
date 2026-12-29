@@ -6,6 +6,27 @@
     android:clipChildren="false"
     android:orientation="vertical">
 
+    <LinearLayout
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:clipChildren="false"
+        android:orientation="horizontal">
+
+    <!-- Big number for "Popular this week" -->
+    <TextView
+        android:id="@+id/card_rank"
+        android:layout_width="wrap_content"
+        android:layout_height="177dp"
+        android:layout_marginEnd="-10dp"
+        android:fontFamily="@font/inter_extrabold"
+        android:gravity="bottom"
+        android:includeFontPadding="false"
+        android:shadowColor="#99FFFFFF"
+        android:shadowRadius="2"
+        android:textColor="#2A2F3A"
+        android:textSize="110sp"
+        android:visibility="gone" />
+
     <FrameLayout
         android:id="@+id/card"
         android:layout_width="118dp"
@@ -39,8 +60,13 @@
 
         <TextView
             android:id="@+id/card_badge"
-            android:layout_width="0dp"
-            android:layout_height="0dp"
+            style="@style/Badge"
+            android:layout_gravity="top|start"
+            android:layout_margin="6dp"
+            android:background="@drawable/bg_badge_dark"
+            android:fontFamily="@font/inter_extrabold"
+            android:letterSpacing="0.04"
+            android:textSize="10sp"
             android:visibility="gone" />
 
         <ProgressBar
@@ -53,6 +79,7 @@
             android:progressDrawable="@drawable/progress_track"
             android:visibility="gone" />
     </FrameLayout>
+    </LinearLayout>
 
     <TextView
         android:id="@+id/card_title"

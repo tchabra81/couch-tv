@@ -26,4 +26,5 @@ jobs:
           ./gradlew compileReleaseKotlin --no-daemon --console=plain 2>&1 | tee build.log
       - name: Errors
         if: failure()
-        run: grep -E "^e: |What went wrong" build.log | head -80
+        run: |
+          grep -E "^e: |What went wrong" build.log | head -80

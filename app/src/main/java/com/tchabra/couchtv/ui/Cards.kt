@@ -20,6 +20,7 @@ import com.tchabra.couchtv.R
 import com.tchabra.couchtv.data.Guide
 import com.tchabra.couchtv.data.Kind
 import com.tchabra.couchtv.data.SavedItem
+import com.tchabra.couchtv.data.Tmdb
 import com.tchabra.couchtv.util.dp
 import com.tchabra.couchtv.util.formatClock
 import kotlinx.coroutines.CoroutineScope
@@ -38,7 +39,11 @@ data class Card(
     val live: Boolean = false,
     val badge: String? = null,
     val watched: Boolean = false,
-    val caption: Boolean = false
+    val caption: Boolean = false,
+    /** 1–10 for "Popular this week". */
+    val rank: Int = 0,
+    /** A white tag on a wide card, like NEXT. */
+    val chip: String? = null
 )
 
 data class Rail(val id: String, val title: String, val cards: List<Card>)
@@ -103,6 +108,8 @@ class CardAdapter(
         val badge: TextView? = view.findViewById(R.id.card_badge)
         val check: View? = view.findViewById(R.id.card_check)
         val progress: ProgressBar? = view.findViewById(R.id.card_progress)
+        val rank: TextView? = view.findViewById(R.id.card_rank)
+        val chip: TextView? = view.findViewById(R.id.card_chip)
 
         init {
             card.clipToOutline = true
@@ -110,6 +117,22 @@ class CardAdapter(
     }
 
     override fun getItemCount(): Int = cards.size
+
+    // Better pictures (TMDB) arrive after the cards are drawn: redraw them in place when they do.
+    private val artArrived: () -> Unit = {
+        if (cards.any { it.item.kind == Kind.MOVIE || it.item.kind == Kind.SERIES }) notifyItemRangeChanged(0, cards.size)
+    }
+
+    // Listens only while the row is on screen, so rows that were replaced don't keep listening.
+    override fun onAttachedToRecyclerView(recyclerView: RecyclerView) {
+        if (recyclerView.isAttachedToWindow) Tmdb.addListener(artArrived)
+        recyclerView.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) = Tmdb.addListener(artArrived)
+            override fun onViewDetachedFromWindow(v: View) = Tmdb.removeListener(artArrived)
+        })
+    }
+
+    override fun onDetachedFromRecyclerView(recyclerView: RecyclerView) = Tmdb.removeListener(artArrived)
 
     override fun getItemViewType(position: Int): Int = cards[position].style.ordinal
 
@@ -148,14 +171,25 @@ class CardAdapter(
             h.card.setBackgroundResource(R.drawable.bg_card)
         }
         val fallback = if (isChannel) initials(c.item.title) else c.title
-        val url = c.image
+        val art = if (c.item.kind == Kind.MOVIE || c.item.kind == Kind.SERIES) Tmdb.artFor(c.item) else null
+        val better = when (c.style) {
+            CardStyle.POSTER, CardStyle.POSTER_SMALL -> Tmdb.img(art?.poster)
+            CardStyle.WIDE -> Tmdb.img(art?.backdrop, "w780")
+            else -> null
+        }
+        val url = better ?: c.image
         if (url != null) {
             h.logoText?.isVisible = false
             h.image.load(url) {
                 crossfade(true)
                 listener(onError = { _, _ ->
-                    h.logoText?.text = fallback
-                    h.logoText?.isVisible = true
+                    val backup = c.image
+                    if (url == better && backup != null) {
+                        h.image.load(backup) { listener(onError = { _, _ -> h.logoText?.text = fallback; h.logoText?.isVisible = true }) }
+                    } else {
+                        h.logoText?.text = fallback
+                        h.logoText?.isVisible = true
+                    }
                 })
             }
         } else {
@@ -191,6 +225,13 @@ class CardAdapter(
         h.liveBadge?.isVisible = c.live
         h.badge?.text = c.badge
         h.badge?.isVisible = !c.badge.isNullOrBlank()
+        h.chip?.text = c.chip
+        h.chip?.isVisible = !c.chip.isNullOrBlank() && !c.live
+        h.rank?.let { r ->
+            r.isVisible = c.rank > 0
+            r.text = if (c.rank > 0) c.rank.toString() else ""
+            h.title?.let { t -> (t.layoutParams as? ViewGroup.MarginLayoutParams)?.marginStart = if (c.rank > 0) r.paint.measureText(r.text.toString()).toInt() - ctx.dp(10) else 0 }
+        }
         h.check?.isVisible = c.watched
         val showProgress = c.progress >= 0 || c.live
         h.progress?.isVisible = showProgress

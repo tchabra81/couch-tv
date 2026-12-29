@@ -46,6 +46,16 @@
         android:visibility="gone" />
 
     <TextView
+        android:id="@+id/card_chip"
+        style="@style/Badge"
+        android:layout_gravity="top|start"
+        android:layout_margin="8dp"
+        android:background="@drawable/bg_badge_white"
+        android:fontFamily="@font/inter_extrabold"
+        android:textColor="@color/ink"
+        android:visibility="gone" />
+
+    <TextView
         android:id="@+id/card_badge"
         style="@style/Badge"
         android:layout_gravity="top|end"
