@@ -8,6 +8,8 @@ import { keyOf, savedChannel, savedMovie, savedShow } from "../data/types"
 import { COMPACT_QUERY, isCompact } from "../data/platform"
 import { Icon } from "./icons"
 import { nav } from "./nav"
+import { clean } from "../data/titles"
+import { img, useArt, type Lookup } from "../data/tmdb"
 
 export const AVATAR_COLORS = ["#C9303D", "#2F6FED", "#2E8B57", "#C26A1E", "#7A4FD0", "#1F8A8A", "#B8336A", "#5B7F2B"]
 
@@ -173,10 +175,12 @@ export function ChannelLogo({ name, src }: { name: string; src?: string | null }
   return <img src={src} alt="" loading="lazy" onError={() => setBad(true)} />
 }
 
-function Img({ src, alt = "", class: cls, fallback }: { src?: string | null; alt?: string; class?: string; fallback?: ComponentChildren }) {
-  const [bad, setBad] = useState(false)
-  if (!src || bad) return <>{fallback ?? null}</>
-  return <img class={cls} src={src} alt={alt} loading="lazy" onError={() => setBad(true)} />
+/** backup: a second picture to try if the first one doesn't load. */
+function Img({ src, backup, alt = "", class: cls, fallback }: { src?: string | null; backup?: string | null; alt?: string; class?: string; fallback?: ComponentChildren }) {
+  const [bad, setBad] = useState<string[]>([])
+  const pick = [src, backup].find((u) => u && !bad.includes(u))
+  if (!pick) return <>{fallback ?? null}</>
+  return <img class={cls} src={pick} alt={alt} loading="lazy" onError={() => setBad((b) => [...b, pick])} />
 }
 export { Img }
 
@@ -246,30 +250,46 @@ export function SavedChannelCard({ item, onClick, onMenu }: { item: SavedItem; o
   )
 }
 
-export function PosterCard({ item, small, onClick, onMenu }: { item: SavedItem; small?: boolean; onClick: () => void; onMenu?: () => void }) {
+/** The TMDB lookup for a saved movie or show. */
+export function lookupOf(item: SavedItem): Lookup | null {
+  if (item.kind === "MOVIE") return { kind: "movie", name: item.title, year: item.year, tmdb: item.tmdb }
+  if (item.kind === "SERIES") return { kind: "tv", name: item.title, year: item.year, tmdb: item.tmdb }
+  return null
+}
+
+export function PosterCard({ item, small, onClick, onMenu, rank }: { item: SavedItem; small?: boolean; onClick: () => void; onMenu?: () => void; rank?: number }) {
   const watched = S.isWatched(keyOf(item))
+  const art = useArt(lookupOf(item))
+  const c = clean(item.title)
+  const card = (
+    <div class={`card poster${small ? " small" : ""}`} tabIndex={0} onClick={onClick as unknown as Click} onKeyDown={onKeyActivate(onClick)} title={c.title} {...useMenuGesture(onMenu)}>
+      <Img class="fill" src={img(art?.p) ?? item.image} backup={art?.p ? item.image : null} fallback={<div class="poster-title">{c.title}</div>} />
+      {c.quality === "4K" && <span class="q-badge">4K</span>}
+      {watched && <span class="check"><Icon.check /></span>}
+    </div>
+  )
   return (
-    <div>
-      <div class={`card poster${small ? " small" : ""}`} tabIndex={0} onClick={onClick as unknown as Click} onKeyDown={onKeyActivate(onClick)} title={item.title} {...useMenuGesture(onMenu)}>
-        <Img class="fill" src={item.image} fallback={<div class="poster-title">{item.title}</div>} />
-        {watched && <span class="check"><Icon.check /></span>}
-      </div>
-      {!small && <div class="poster-cap">{item.title}</div>}
+    <div class={rank ? "ranked" : undefined}>
+      {rank ? <div class="rank-wrap"><span class="rank-num" aria-hidden="true">{rank}</span>{card}</div> : card}
+      {!small && <div class="poster-cap">{c.title}</div>}
     </div>
   )
 }
 
-export function ResumeCard({ item, pos, dur, onClick, onMenu }: { item: SavedItem; pos: number; dur: number; onClick: () => void; onMenu?: () => void }) {
+export function ResumeCard({ item, pos, dur, next, dev, onClick, onMenu }: { item: SavedItem; pos: number; dur: number; next?: boolean; dev?: string; onClick: () => void; onMenu?: () => void }) {
   const left = Math.max(0, Math.round((dur - pos) / 60000))
+  const art = useArt(item.kind === "MOVIE" ? lookupOf(item) : null)
+  const where = dev && dev !== S.DEVICE ? ` · on ${dev === "TV" ? "TV" : dev}` : ""
   return (
     <div class="card wide" tabIndex={0} onClick={onClick as unknown as Click} onKeyDown={onKeyActivate(onClick)} {...useMenuGesture(onMenu)}>
-      <Img class="fill" src={item.image} fallback={<div class="logo-box"><span class="initials">{initials(item.sub ?? item.title)}</span></div>} />
+      <Img class="fill" src={img(art?.b, "w780") ?? item.image} backup={art?.b ? item.image : null} fallback={<div class="logo-box"><span class="initials">{initials(item.sub ?? item.title)}</span></div>} />
       <div class="scrim" />
+      {next && <span class="next-chip">NEXT</span>}
       <div class="caption">
-        <b>{item.kind === "EPISODE" ? item.sub ?? item.title : item.title}</b>
-        <span>{item.kind === "EPISODE" ? `${item.label ?? ""} · ` : ""}{left > 0 ? `${left} min left` : "Almost done"}</span>
+        <b>{item.kind === "EPISODE" ? item.sub ?? item.title : clean(item.title).title}</b>
+        <span>{item.kind === "EPISODE" ? `${item.label ?? ""} · ` : ""}{next ? item.title : left > 0 ? `${left} min left${where}` : "Almost done"}</span>
       </div>
-      <div class="progress"><i style={{ width: `${(pos / Math.max(1, dur)) * 100}%` }} /></div>
+      {!next && <div class="progress"><i style={{ width: `${(pos / Math.max(1, dur)) * 100}%` }} /></div>}
     </div>
   )
 }
@@ -285,7 +305,7 @@ export function channelMenu(c: LiveChannel | SavedItem, extra: { label: string; 
       ...extra,
       { label: fav ? "Remove from Favorites" : "Add to Favorites", run: () => nav.toast(S.toggleFavorite(item) ? "Added to Favorites" : "Removed from Favorites") },
       ...(fav ? [{ label: "Reorder Favorites", run: () => nav.push({ type: "edit-favorites" }) }] : []),
-      ...(!isCompact() ? [{ label: "Watch in Multiview", run: () => nav.multiview([item]) }] : []),
+      ...(!isCompact() && !S.oneStream() ? [{ label: "Watch in Multiview", run: () => nav.multiview([item]) }] : []),
       {
         label: "Hide this channel",
         run: () => {

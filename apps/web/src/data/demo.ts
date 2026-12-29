@@ -24,15 +24,16 @@ function logo(name: string, i: number): string {
   return "data:image/svg+xml;utf8," + encodeURIComponent(svg)
 }
 
-const liveCats = [["1", "USA | Sports"], ["2", "USA | News"], ["3", "USA | Entertainment"], ["4", "USA | Kids"], ["5", "Movies 24/7"]]
+const liveCats = [["1", "USA | Sports"], ["2", "USA | News"], ["3", "USA | Entertainment"], ["4", "USA | Kids"], ["5", "Movies 24/7"], ["6", "FR | France"]]
 const channelNames = [
   ["Sports One HD", "1"], ["Golf Network", "1"], ["Hoops TV", "1"], ["Fight Night", "1"], ["Soccer World", "1"], ["CBS Chicago HD", "1"],
   ["ESPN HD", "1"], ["FOX Chicago", "1"], ["News 24", "2"], ["World Report", "2"], ["Business Daily", "2"], ["Comedy Central HD", "3"],
   ["Drama Plus", "3"], ["Cartoon Fun", "4"], ["Kids Zone", "4"], ["Action Movies 24/7", "5"], ["Classic Cinema", "5"],
+  ["ESPN FHD", "1"], ["FR: Canal Sport", "6"], ["FR: TF1 HD", "6"], ["FR: M6", "6"],
 ]
 const shows = ["Night Shift", "The Harbor", "Cold Case Files", "Kitchen Wars", "Northern Lights", "Signal", "Paper Towns", "High Road"]
 const movies = ["Heat Wave (2024)", "The Long Drive (2023)", "Blue Summit (2022)", "Last Train (2025)", "Gold Coast (2021)", "Paper Moon (2020)",
-  "The Crossing (2024)", "Stormfront (2023)", "Low Tide (2019)", "Midnight Run (2022)", "Echo Park (2025)", "City Lights (2018)"]
+  "The Crossing (2024)", "Stormfront (2023)", "Low Tide (2019)", "Midnight Run (2022)", "Echo Park (2025)", "City Lights (2018)", "EN - Heat Wave (2024) [4K]"]
 
 const titles = ["College Football Live", "Champions Tour, Round 3", "Basketball: Late Game", "Classic Bouts", "Weekend Highlights",
   "NFL Football: Panthers at Steelers", "SportsCenter", "Bears at Packers", "Evening Report", "World Tonight", "Market Wrap",
@@ -66,7 +67,7 @@ export async function demoFetch(url: string): Promise<unknown> {
       return [["10", "New Releases"], ["11", "Action"], ["12", "Comedy"]].map(([id, name]) => ({ category_id: id, category_name: name }))
     case "get_vod_streams":
       return movies.map((name, i) => ({ stream_id: 500 + i, name, stream_icon: art(name.replace(/ \(\d+\)/, ""), i), category_id: String(10 + (i % 3)),
-        container_extension: "mp4", rating: String(6 + (i % 4)), added: String(now - i * 86400) }))
+        container_extension: name.includes("[4K]") ? "mkv" : "mp4", rating: String(6 + (i % 4)), added: String(now - i * 86400) }))
     case "get_series_categories":
       return [["20", "Drama"], ["21", "Reality"]].map(([id, name]) => ({ category_id: id, category_name: name }))
     case "get_series":
@@ -76,7 +77,7 @@ export async function demoFetch(url: string): Promise<unknown> {
     case "get_vod_info": {
       const i = Number(/vod_id=(\d+)/.exec(url)?.[1] ?? 500) - 500
       return { info: { plot: "A retired driver takes one last job across three states, with a passenger who isn't who she says.", genre: "Action, Thriller",
-        releasedate: "2024-06-01", duration: "01:52:00", rating: "7.4", director: "Sam Ortiz", cast: "Ava Reyes, Marcus Lee, Dana Cole",
+        releasedate: "2024-06-01", duration: "01:52:00", rating: "7.4", director: "Sam Ortiz", cast: "Ava Reyes, Marcus Lee, Dana Cole", youtube_trailer: "aqz-KE-bpKQ",
         backdrop_path: [art(movies[i % movies.length].replace(/ \(\d+\)/, ""), i, 1280, 720)] }, movie_data: { name: movies[i % movies.length], container_extension: "mp4" } }
     }
     case "get_series_info": {

@@ -13,11 +13,11 @@ export interface Category { id: string; name: string }
 
 export interface LiveChannel { id: number; num: number; name: string; icon: string | null; categoryId: string; epgId: string | null }
 
-export interface Movie { id: number; name: string; icon: string | null; categoryId: string; ext: string; rating: string | null; added: number; year: number }
+export interface Movie { id: number; name: string; icon: string | null; categoryId: string; ext: string; rating: string | null; added: number; year: number; tmdb?: string | null }
 
 export interface Show {
   id: number; name: string; cover: string | null; categoryId: string; rating: string | null; added: number
-  plot: string | null; genre: string | null; year: string | null; backdrop: string | null
+  plot: string | null; genre: string | null; year: string | null; backdrop: string | null; tmdb?: string | null
 }
 
 export interface Episode { id: string; season: number; number: number; title: string; ext: string; plot: string | null; image: string | null; durationSecs: number }
@@ -27,11 +27,13 @@ export interface EpgEntry { title: string; description: string; start: number; e
 export interface MovieDetails {
   name: string; plot: string | null; genre: string | null; year: string | null; duration: string | null; rating: string | null
   director: string | null; cast: string | null; image: string | null; backdrop: string | null; ext: string
+  tmdb: string | null; trailer: string | null
 }
 
 export interface SeriesDetails {
   name: string; plot: string | null; genre: string | null; year: string | null; rating: string | null
   cover: string | null; backdrop: string | null; seasons: number[]; episodes: Record<number, Episode[]>
+  tmdb: string | null; trailer: string | null
 }
 
 export const ALL = "*"
@@ -67,6 +69,9 @@ export interface SavedItem {
   parent?: string
   sub?: string
   label?: string
+  /** Movies and shows: the year and TMDB id, when known, for pictures and details. */
+  year?: number
+  tmdb?: string
 }
 
 export const keyOf = (s: SavedItem) => `${s.kind}:${s.id}`
@@ -76,9 +81,11 @@ export const savedChannel = (c: LiveChannel): SavedItem => ({
 })
 export const savedMovie = (m: Movie): SavedItem => ({
   kind: "MOVIE", id: String(m.id), title: m.name, image: m.icon ?? undefined, ext: m.ext, parent: m.categoryId,
+  year: m.year || undefined, tmdb: m.tmdb ?? undefined,
 })
 export const savedShow = (s: Show): SavedItem => ({
   kind: "SERIES", id: String(s.id), title: s.name, image: s.cover ?? undefined, parent: s.categoryId,
+  year: Number(s.year) || undefined, tmdb: s.tmdb ?? undefined,
 })
 
 export function episodeLabel(e: Episode) {

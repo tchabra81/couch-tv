@@ -18,7 +18,7 @@ export function MyList() {
       {empty && <Empty title="Nothing saved yet" text="Add movies and shows with + My List, and channels with ☆ Favorite. They show up here on every device you sync." />}
       {resume.length > 0 && (
         <Rail title="Continue watching">
-          {resume.map((r) => <ResumeCard key={keyOf(r.item)} item={r.item} pos={r.pos} dur={r.dur} onClick={() => resumeItem(r.item, r.pos)} onMenu={() => vodMenu(r.item)} />)}
+          {resume.map((r) => <ResumeCard key={keyOf(r.item)} item={r.item} pos={r.pos} dur={r.dur} next={r.next} dev={r.dev} onClick={() => resumeItem(r.item, r.pos)} onMenu={() => vodMenu(r.item)} />)}
         </Rail>
       )}
       {chans.length > 0 && (

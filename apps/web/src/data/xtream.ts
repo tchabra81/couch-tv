@@ -60,6 +60,10 @@ const http = (v: unknown): string | null => {
   return s && (/^https?:\/\//.test(s) || s.startsWith("data:image")) ? s : null
 }
 
+const tmdbId = (v: unknown): string | null => {
+  const s = str(v)
+  return s && /^\d{1,9}$/.test(s) && s !== "0" ? s : null
+}
 const rating = (v: unknown): string | null => {
   const s = str(v)
   return s && s !== "0" && s !== "0.0" ? s : null
@@ -122,6 +126,7 @@ export async function loadMovies(acc: Account): Promise<Section<Movie>> {
           id: num(m.stream_id), name, icon: http(m.stream_icon), categoryId: String(m.category_id ?? ""),
           ext: str(m.container_extension) ?? "mp4", rating: rating(m.rating), added: num(m.added),
           year: yearOf(m.year, m.releaseDate ?? m.release_date, name),
+          tmdb: tmdbId(m.tmdb ?? m.tmdb_id),
         }
       }).filter((m) => m.id > 0)
     : []
@@ -140,6 +145,7 @@ export async function loadSeries(acc: Account): Promise<Section<Show>> {
           id: num(m.series_id), name: str(m.name) ?? `Show ${m.series_id}`, cover: http(m.cover), categoryId: String(m.category_id ?? ""),
           rating: rating(m.rating), added: num(m.last_modified), plot: str(m.plot), genre: str(m.genre),
           year: (str(m.releaseDate ?? m.release_date) ?? "").slice(0, 4) || null, backdrop: http(backdrop),
+          tmdb: tmdbId(m.tmdb ?? m.tmdb_id),
         }
       }).filter((s) => s.id > 0)
     : []
@@ -203,6 +209,8 @@ export async function movieDetails(acc: Account, id: string): Promise<MovieDetai
     image: http(info.movie_image) ?? http(info.cover_big),
     backdrop: http(backdrop),
     ext: str(md.container_extension) ?? "mp4",
+    tmdb: tmdbId(info.tmdb_id ?? info.tmdb),
+    trailer: str(info.youtube_trailer) ?? str(info.trailer),
   }
 }
 
@@ -243,6 +251,8 @@ export async function seriesDetails(acc: Account, id: string): Promise<SeriesDet
     backdrop: http(Array.isArray(backdrops) ? backdrops[0] : backdrops),
     seasons: Object.keys(episodes).map(Number).sort((a, b) => a - b),
     episodes,
+    tmdb: tmdbId(info.tmdb ?? info.tmdb_id),
+    trailer: str(info.youtube_trailer) ?? str(info.trailer),
   }
 }
 

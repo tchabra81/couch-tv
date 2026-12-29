@@ -8,6 +8,8 @@ import { isIOS } from "../data/platform"
 import type { AccountInfo } from "../data/types"
 import { Avatar, useStore } from "../ui/common"
 import { Icon } from "../ui/icons"
+import { tidyRecord, undoTidy } from "../data/tidy"
+import { checkTmdb, tmdbOn } from "../data/tmdb"
 import { nav } from "../ui/nav"
 
 declare const __APP_VERSION__: string
@@ -127,6 +129,10 @@ export function Settings() {
                 <Row label="Show categories" onClick={() => nav.push({ type: "edit-categories", kind: "SERIES" })} />
                 <Row label="Favorite channels order" value={String(S.favoritesOf("LIVE").length)} onClick={() => nav.push({ type: "edit-favorites" })} />
                 <Row label="Hidden channels" value={String(S.hiddenChannels().length)} onClick={() => nav.push({ type: "hidden-channels" })} />
+                <Row label="Tidy your library" onClick={() => nav.push({ type: "tidy" })} />
+                {tidyRecord() && ((tidyRecord()!.channels?.length ?? 0) > 0 || Object.values(tidyRecord()!.cats ?? {}).some((x) => x?.length)) && (
+                  <Row label="Undo Tidy" onClick={() => nav.sheet({ title: "Put back everything Tidy hid?", message: "Categories and channels you hid yourself stay hidden.", items: [{ label: "Put them back", run: () => nav.toast(`Put back ${undoTidy()}`) }, { label: "Cancel", run: () => {} }] })} />
+                )}
               </div>
             </Box>
             <Box title="Sports">
@@ -135,6 +141,12 @@ export function Settings() {
                 <Row label="Leagues on Home" value={String(S.leagues().length)} onClick={() => nav.push({ type: "leagues" })} />
                 <Row label="My teams" value={String(S.myTeams().length)} onClick={() => nav.push({ type: "teams" })} />
               </div>
+            </Box>
+            <Box title="Posters and details">
+              <div class="set-group">
+                <Row label="TMDB" value={tmdbOn() ? "On" : "Not set up"} onClick={() => void checkTmdb(true).then((ok) => nav.toast(ok ? "TMDB is on: better posters, details and trailers" : "Not set up yet: add TMDB_KEY to your Cloudflare service"))} />
+              </div>
+              <div class="muted" style={{ fontSize: 11, marginTop: 8, lineHeight: 1.5 }}>This product uses the TMDB API but is not endorsed or certified by TMDB.</div>
             </Box>
             <div class="muted" style={{ fontSize: 12 }}>Couch TV {__APP_VERSION__}</div>
           </div>

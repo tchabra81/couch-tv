@@ -9,6 +9,8 @@ import { ALL, keyOf, savedChannel } from "../data/types"
 import { streamUrl } from "../data/urls"
 import { attach } from "../player"
 import { Bar, useCompact, useGrow, useGuides, useStore, useTick } from "../ui/common"
+import { useGames } from "../ui/games"
+import { isChannelShown } from "../data/arrange"
 import { Icon } from "../ui/icons"
 import { nav, type PlayRequest } from "../ui/nav"
 import { ChannelRow } from "./Live"
@@ -54,6 +56,8 @@ function LivePlayer({ req }: { req: PlayRequest }) {
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [panel, setPanel] = useState(false)
+  const [gamesOpen, setGamesOpen] = useState(false)
+  const [last, setLast] = useState<SavedItem | null>(null)
   const [shown, poke] = useAutoHide()
   const [nonce, setNonce] = useState(0)
   const video = useRef<HTMLVideoElement>(null)
@@ -73,6 +77,26 @@ function LivePlayer({ req }: { req: PlayRequest }) {
   const next = upcoming(guide)[0]
   const game = curChannel && s ? Sp.gameForChannel(curChannel, s) : null
   useGuides([Number(cur.id)])
+
+  // Swap and Game Hop: back to the last channel, or on to the next live game, in one press.
+  const tune = (it: SavedItem) => {
+    if (it.id !== cur.id) {
+      setLast(cur)
+      setCur(it)
+    }
+    poke()
+  }
+  const { games } = useGames(S.leagues())
+  const live = useMemo(() => liveGames(games, s), [games, s])
+  const nextGame = () => {
+    const withChannel = live.filter((x) => x.ch)
+    if (!withChannel.length) return nav.toast("No other live games on your channels")
+    const at = game ? withChannel.findIndex((x) => Sp.gameKey(x.g) === Sp.gameKey(game)) : -1
+    const pick = withChannel[(at + 1) % withChannel.length]
+    if (pick.ch && String(pick.ch.id) !== cur.id) tune(savedChannel(pick.ch))
+    else if (withChannel.length === 1) nav.toast("This is the only live game on your channels")
+  }
+  const swap = () => (last ? tune(last) : nav.toast("No last channel yet"))
 
   useEffect(() => {
     S.addRecentChannel(cur)
@@ -105,28 +129,33 @@ function LivePlayer({ req }: { req: PlayRequest }) {
   const step = (by: number) => {
     if (!queue.length) return
     const i = idx < 0 ? 0 : (idx + by + queue.length) % queue.length
-    setCur(savedChannel(queue[i]))
-    poke()
+    tune(savedChannel(queue[i]))
   }
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement).tagName === "INPUT") return
+      const k = e.key.toLowerCase()
       if (e.key === "Escape" || e.key === "Backspace") {
         e.preventDefault()
         if (panel) setPanel(false)
+        else if (gamesOpen) setGamesOpen(false)
         else nav.closePlayer()
-      } else if (e.key === "ArrowUp" && !panel) { e.preventDefault(); step(-1) }
+      } else if (gamesOpen) return
+      else if (e.key === "ArrowUp" && !panel) { e.preventDefault(); step(-1) }
       else if (e.key === "ArrowDown" && !panel) { e.preventDefault(); step(1) }
       else if (e.key === "ArrowLeft" && !panel) { e.preventDefault(); setPanel(true) }
       else if (e.key === "ArrowRight" && panel) { e.preventDefault(); setPanel(false) }
-      else if (e.key.toLowerCase() === "f") toggleFullscreen()
+      else if (k === "s" || e.key === "MediaTrackPrevious" || e.key === "MediaRewind") swap()
+      else if (k === "n" || e.key === "MediaTrackNext" || e.key === "MediaFastForward") nextGame()
+      else if (k === "g") { setPanel(false); setGamesOpen(true) }
+      else if (k === "f") toggleFullscreen()
       else if (e.key.toLowerCase() === "m" && video.current) video.current.muted = !video.current.muted
       else poke()
     }
     window.addEventListener("keydown", key)
     return () => window.removeEventListener("keydown", key)
-  }, [panel, idx, queue])
+  }, [panel, gamesOpen, idx, queue, last, live, cur])
 
   const fav = S.isFavorite(keyOf(cur))
   return (
@@ -161,24 +190,36 @@ function LivePlayer({ req }: { req: PlayRequest }) {
         )}
         {next && <div class="next"><b class="muted" style={{ fontSize: 11, letterSpacing: ".08em", marginRight: 6 }}>NEXT</b>{clock(next.start)}  {next.title}</div>}
         <div class="actions">
+          {last && <button class="btn small" onClick={swap}>⇄ {last.title}</button>}
+          {live.some((x) => x.ch) && <button class="btn small" onClick={() => { setPanel(false); setGamesOpen(true) }}>Live games · {live.length}</button>}
           {queue.length > 1 && <button class="btn small" onClick={() => step(-1)}><Icon.up /> Prev</button>}
           {queue.length > 1 && <button class="btn small" onClick={() => step(1)}><Icon.down /> Next</button>}
           <button class="btn small" onClick={() => setPanel(true)}><Icon.channels /> Channels</button>
           <button class="btn small" onClick={() => nav.toast(S.toggleFavorite(cur) ? "Added to Favorites" : "Removed from Favorites")}>{fav ? "★ Favorite" : "☆ Favorite"}</button>
-          {!compact && <button class="btn small" onClick={() => nav.multiview([cur])}><Icon.grid /> Multiview</button>}
+          {!compact && !S.oneStream() && <button class="btn small" onClick={() => nav.multiview([cur])}><Icon.grid /> Multiview</button>}
           {!compact && <button class="btn small" onClick={toggleFullscreen}><Icon.expand /> Full screen</button>}
         </div>
-        {!compact && <div class="hint">▲▼ change channel · ◀ channel list · F full screen · M mute · Esc back</div>}
+        {!compact && <div class="hint">▲▼ change channel · ◀ channel list · S last channel · N next live game · G live games · F full screen · Esc back</div>}
       </div>
+      {gamesOpen && (
+        <GamesPanel
+          games={live}
+          watching={game ? Sp.gameKey(game) : null}
+          onPick={(c) => {
+            tune(savedChannel(c))
+            setGamesOpen(false)
+          }}
+          onClose={() => setGamesOpen(false)}
+        />
+      )}
       {panel && (
         <ChannelPanel
           queue={queue}
           queueName={queueName}
           current={cur}
           onPick={(c) => {
-            setCur(savedChannel(c))
+            tune(savedChannel(c))
             setPanel(false)
-            poke()
           }}
           onClose={() => setPanel(false)}
         />
@@ -259,6 +300,69 @@ function ChannelPanel({ queue, queueName, current: cur, onPick, onClose }: { que
   )
 }
 
+interface LiveGame { g: Sp.Game; ch: LiveChannel | null }
+
+/** Games in progress, best first, each with the channel most likely showing it. */
+function liveGames(games: Sp.Game[] | null, s: typeof library.liveNow): LiveGame[] {
+  if (!games || !s) return []
+  return Sp.order(games.filter((g) => g.state === "in"))
+    .map((g) => ({ g, ch: Sp.channelsFor(g, s).filter((c) => isChannelShown(c.channel))[0]?.channel ?? null }))
+    .sort((a, b) => (a.ch ? 0 : 1) - (b.ch ? 0 : 1) || (Sp.isClose(b.g) ? 1 : 0) - (Sp.isClose(a.g) ? 1 : 0))
+}
+
+function GamesPanel({ games, watching, onPick, onClose }: { games: LiveGame[]; watching: string | null; onPick: (c: LiveChannel) => void; onClose: () => void }) {
+  const [hi, setHi] = useState(() => Math.max(0, games.findIndex((x) => Sp.gameKey(x.g) === watching)))
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault()
+        e.stopImmediatePropagation()
+        setHi((h) => Math.max(0, Math.min(games.length - 1, h + (e.key === "ArrowDown" ? 1 : -1))))
+      } else if (e.key === "Enter") {
+        e.preventDefault()
+        e.stopImmediatePropagation()
+        const c = games[hi]?.ch
+        if (c) onPick(c)
+      } else if (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key.toLowerCase() === "g") {
+        e.preventDefault()
+        e.stopImmediatePropagation()
+        onClose()
+      }
+    }
+    window.addEventListener("keydown", key, true)
+    return () => window.removeEventListener("keydown", key, true)
+  }, [games, hi])
+  useEffect(() => {
+    const t = window.setTimeout(onClose, 30_000)
+    return () => window.clearTimeout(t)
+  }, [hi])
+  return (
+    <div class="panel games-panel" onClick={(e) => e.stopPropagation()}>
+      <div class="head"><b>Live games <span class="count">{games.length}</span></b><button class="icon-btn" onClick={onClose} aria-label="Close"><Icon.close /></button></div>
+      <div class="sub">Enter or tap to switch · S swaps back</div>
+      <div class="channel-list">
+        {games.length === 0 && <div class="muted" style={{ padding: 16 }}>No games in progress right now.</div>}
+        {games.map((x, i) => {
+          const mine = Sp.gameKey(x.g) === watching
+          return (
+            <div key={Sp.gameKey(x.g)} class={`game-row${i === hi ? " row-hi" : ""}${x.ch ? "" : " dim"}`} onClick={() => x.ch && onPick(x.ch)}>
+              <div class="teams">
+                <div><b>{x.g.away.abbr}</b><b>{x.g.away.score}</b></div>
+                <div><b>{x.g.home.abbr}</b><b>{x.g.home.score}</b></div>
+              </div>
+              <div class="where">
+                <span>{x.g.detail} · {x.g.league.short}</span>
+                <b>{x.ch ? `▶ ${x.ch.num > 0 ? x.ch.num + " " : ""}${x.ch.name}` : "Not on your channels"}</b>
+              </div>
+              {mine ? <span class="tag-watch">WATCHING</span> : Sp.isClose(x.g) ? <span class="tag-close">CLOSE</span> : null}
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
 // ---------- movies and episodes ----------
 
 function VodPlayer({ req }: { req: PlayRequest }) {
@@ -274,7 +378,7 @@ function VodPlayer({ req }: { req: PlayRequest }) {
 
   const save = (final = false) => {
     const v = video.current
-    if (v && Number.isFinite(v.duration) && v.duration > 0) S.saveProgress(item, Math.floor(v.currentTime * 1000), Math.floor(v.duration * 1000), final)
+    if (v && Number.isFinite(v.duration) && v.duration > 0) S.saveProgress(item, Math.floor(v.currentTime * 1000), Math.floor(v.duration * 1000), final, nextEp)
   }
   const saveFinal = () => save(true)
   const goNext = () => {

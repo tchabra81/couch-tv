@@ -4,7 +4,10 @@ import * as A from "../data/arrange"
 import * as Sp from "../data/sports"
 import type { Category, Kind, Section } from "../data/types"
 import { keyOf } from "../data/types"
-import { Loading, useLibrary, useStore } from "../ui/common"
+import { Img, Loading, useAsync, useLibrary, useStore } from "../ui/common"
+import { useState } from "preact/hooks"
+import { leagueTeams } from "../data/teams"
+import { prepare, query, score } from "../data/titles"
 import { Icon } from "../ui/icons"
 import { nav } from "../ui/nav"
 
@@ -117,16 +120,36 @@ export function LeaguesEditor() {
 
 export function TeamsEditor() {
   useStore()
-  const teams = S.myTeams()
+  const mine = S.myTeams()
+  const [league, setLeague] = useState(Sp.LEAGUES[0].id)
+  const [q, setQ] = useState("")
+  const l = Sp.LEAGUES.find((x) => x.id === league)!
+  const all = useAsync(() => leagueTeams(l), [league])
+  const qq = query(q)
+  const list = (all.data ?? []).filter((t) => !qq.full || [t.name, t.short, t.abbr].some((n) => score(qq, prepare(n), true) > 0))
   return (
-    <EditorPage title="My teams" sub="Follow a team from any game in Sports. Their games go to the front, with a ★.">
-      {teams.length === 0 && <div class="muted">You're not following any teams yet.</div>}
-      {teams.map((t) => (
-        <div class="item" key={t.key}>
-          <b>{t.name}</b>
-          <button class="btn small" onClick={() => S.toggleTeam(t.key, t.name)}>Unfollow</button>
+    <EditorPage title="My teams" sub="Follow any team: when they're playing, the game leads Home, with the channel it's on. Their games also go first in Sports.">
+      {mine.length > 0 && (
+        <div class="pills-wrap" style={{ marginBottom: 18 }}>
+          {mine.map((t) => <button key={t.key} class="pill on" onClick={() => S.toggleTeam(t.key, t.name)} title="Unfollow">★ {t.name} ✕</button>)}
         </div>
-      ))}
+      )}
+      <div class="pills-wrap">{Sp.LEAGUES.map((x) => <button key={x.id} class={`pill${x.id === league ? " on" : ""}`} onClick={() => setLeague(x.id)}>{x.short}</button>)}</div>
+      <div class="search-box" style={{ padding: 0, margin: "14px 0" }}>
+        <input value={q} onInput={(e) => setQ(e.currentTarget.value)} placeholder={`Find a team in ${l.name}`} type="search" autoCapitalize="off" autoCorrect="off" spellcheck={false} />
+      </div>
+      {all.loading && <div class="muted">Loading teams…</div>}
+      {all.error && <div class="muted">Couldn't load teams: {all.error}</div>}
+      {list.map((t) => {
+        const on = mine.some((m) => m.key === t.key)
+        return (
+          <button class="item team-item" key={t.key} style={{ width: "100%" }} onClick={() => nav.toast(S.toggleTeam(t.key, `${t.name} (${l.short})`) ? `Following ${t.short}` : `Stopped following ${t.short}`)}>
+            <Img src={t.logo} fallback={<span class="tb" style={{ width: 30, height: 30 }}>{t.abbr}</span>} />
+            <b style={{ textAlign: "left", flex: 1 }}>{t.name}</b>
+            <span style={{ color: on ? "#F5C518" : "var(--dim)" }}>{on ? "★ Following" : "Follow"}</span>
+          </button>
+        )
+      })}
     </EditorPage>
   )
 }

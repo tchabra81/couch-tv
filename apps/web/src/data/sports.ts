@@ -81,6 +81,22 @@ export function order(list: Game[]): Game[] {
     rank(a) - rank(b) || (hasTeam(a, mine) ? 0 : 1) - (hasTeam(b, mine) ? 0 : 1) || (a.state === "post" ? b.start - a.start : a.start - b.start))
 }
 
+/** A live game that's tight late on. */
+export function isClose(g: Game): boolean {
+  if (g.state !== "in") return false
+  const a = Number(g.away.score), h = Number(g.home.score)
+  if (!Number.isFinite(a) || !Number.isFinite(h)) return false
+  const diff = Math.abs(a - h)
+  const d = g.detail.toUpperCase()
+  const sport = g.league.path.split("/")[0]
+  if (sport === "football") return diff <= 8 && /4TH|OT/.test(d)
+  if (sport === "basketball") return diff <= 6 && /4TH|Q4|2ND|OT|H2/.test(d) && !/2ND QUARTER|Q2/.test(d)
+  if (sport === "hockey") return diff <= 1 && /3RD|OT|SO/.test(d)
+  if (sport === "baseball") return diff <= 2 && /(7TH|8TH|9TH|1\dTH)/.test(d)
+  if (sport === "soccer") return diff <= 1 && /(7\d|8\d|9\d)'|2ND HALF|ET/.test(d)
+  return false
+}
+
 export function onNow(list: Game[]): Game[] {
   const now = Date.now() / 1000
   const mine = new Set(S.myTeams().map((t) => t.key))

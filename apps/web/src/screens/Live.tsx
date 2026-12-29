@@ -154,7 +154,7 @@ function InfoBlock({ c, s, onWatch }: { c: LiveChannel; s: Section<LiveChannel>;
       <div class="actions">
         <button class="btn primary" onClick={onWatch}><Icon.play /> Watch</button>
         <button class="btn" onClick={() => nav.toast(S.toggleFavorite(savedChannel(c)) ? "Added to Favorites" : "Removed from Favorites")}>{fav ? "★ Favorite" : "☆ Favorite"}</button>
-        {!compact && <button class="btn" onClick={() => nav.multiview([savedChannel(c)])}><Icon.grid /> Multiview</button>}
+        {!compact && !S.oneStream() && <button class="btn" onClick={() => nav.multiview([savedChannel(c)])}><Icon.grid /> Multiview</button>}
         <button class="btn round" onClick={() => channelMenu(c)} aria-label="More"><Icon.more /></button>
       </div>
     </div>

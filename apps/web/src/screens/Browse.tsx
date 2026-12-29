@@ -8,6 +8,9 @@ import { Img, Loading, PosterCard, Problem, Rail, ResumeCard, openSaved, useComp
 import { Icon } from "../ui/icons"
 import { nav } from "../ui/nav"
 import { resumeItem } from "./Home"
+import * as T from "../data/tmdb"
+import { clean, oneEach } from "../data/titles"
+import { lookupOf, useAsync } from "../ui/common"
 
 type VodKind = "MOVIE" | "SERIES"
 
@@ -22,7 +25,7 @@ export function Browse({ kind }: { kind: VodKind }) {
 export const toItem = (kind: VodKind, x: Movie | Show): SavedItem => (kind === "MOVIE" ? savedMovie(x as Movie) : savedShow(x as Show))
 
 function prepared(kind: VodKind, list: (Movie | Show)[]): (Movie | Show)[] {
-  let out = kind === "MOVIE" ? A.sortMovies(list as Movie[]) : A.sortShows(list as Show[])
+  let out = kind === "MOVIE" ? oneEach(A.sortMovies(list as Movie[])) : A.sortShows(list as Show[])
   if (S.hideWatched(kind)) {
     const watched = S.watchedSet()
     out = (out as (Movie | Show)[]).filter((x) => !watched.has(`${kind}:${x.id}`)) as typeof out
@@ -72,7 +75,7 @@ function BrowseBody({ kind, s }: { kind: VodKind; s: Section<Movie> | Section<Sh
       <div style={{ marginTop: compact ? 12 : 0 }}><Controls kind={kind} /></div>
       {resume.length > 0 && (
         <Rail title="Continue watching">
-          {resume.map((r) => <ResumeCard key={keyOf(r.item)} item={r.item} pos={r.pos} dur={r.dur} onClick={() => resumeItem(r.item, r.pos)} onMenu={() => vodMenu(r.item)} />)}
+          {resume.map((r) => <ResumeCard key={keyOf(r.item)} item={r.item} pos={r.pos} dur={r.dur} next={r.next} dev={r.dev} onClick={() => resumeItem(r.item, r.pos)} onMenu={() => vodMenu(r.item)} />)}
         </Rail>
       )}
       {mine.length > 0 && (
@@ -80,6 +83,7 @@ function BrowseBody({ kind, s }: { kind: VodKind; s: Section<Movie> | Section<Sh
           {mine.map((m) => <PosterCard key={keyOf(m)} item={m} onClick={() => openSaved(m)} onMenu={() => vodMenu(m)} />)}
         </Rail>
       )}
+      <SmartRows kind={kind} s={s} v={v} onFocus={compact ? undefined : setFocus} />
       {rows.map(({ c, items }) => (
         <Rail key={c.id} title={c.name} right={items.length > 40 ? <button class="btn small" onClick={() => nav.push({ type: "category", kind, id: c.id, name: c.name })}>See all {items.length}</button> : undefined}>
           {items.slice(0, 40).map((x) => {
@@ -97,9 +101,64 @@ function BrowseBody({ kind, s }: { kind: VodKind; s: Section<Movie> | Section<Sh
   )
 }
 
+/** Popular this week, Top rated, Because you watched and New this week, made from what's in the library. */
+function SmartRows({ kind, s, v, onFocus }: { kind: VodKind; s: Section<Movie> | Section<Show>; v: string; onFocus?: (x: Movie | Show) => void }) {
+  T.useArtVersion()
+  const tk: T.TKind = kind === "MOVIE" ? "movie" : "tv"
+  const on = T.tmdbOn()
+  const visible = useMemo(() => {
+    const all = A.visible(kind, s as Section<Movie | Show>, (x) => x.categoryId)
+    return kind === "MOVIE" ? oneEach(all as Movie[]) : all
+  }, [s, v])
+  const find = useMemo(() => T.libraryIndex(visible as (Movie | Show)[], (x) => (kind === "MOVIE" ? (x as Movie).year : Number((x as Show).year) || 0)), [visible])
+  const trending = useAsync(() => (on ? T.list(tk, "trending") : Promise.resolve([])), [on, tk])
+  const top = useAsync(() => (on ? T.list(tk, "top_rated") : Promise.resolve([])), [on, tk])
+  // The most recent thing watched that TMDB knows, for "Because you watched".
+  const recentKinds = kind === "MOVIE" ? ["MOVIE"] : ["EPISODE", "SERIES"]
+  const lastSeen = S.continueWatching().find((r) => recentKinds.includes(r.item.kind))?.item
+  const seed = lastSeen ? (lastSeen.kind === "EPISODE" ? { kind: "SERIES" as const, id: lastSeen.parent ?? "", title: lastSeen.sub ?? lastSeen.title } : lastSeen) : null
+  const seedArt = seed ? T.artFor(lookupOf(seed as SavedItem) ?? { kind: tk, name: seed.title }) : null
+  const like = useAsync(() => (on && seedArt ? T.similar(tk, seedArt.id) : Promise.resolve([])), [on, seedArt?.id])
+  const pick = (list: T.Brief[] | null, n: number) => {
+    const out: (Movie | Show)[] = []
+    const seen = new Set<number>()
+    for (const b of list ?? []) {
+      const it = find(b)
+      if (it && !seen.has(it.id)) {
+        seen.add(it.id)
+        out.push(it)
+        if (out.length >= n) break
+      }
+    }
+    return out
+  }
+  const weekAgo = Date.now() / 1000 - 7 * 86400
+  const fresh = useMemo(() => [...visible].filter((x) => x.added > weekAgo).sort((a, b) => b.added - a.added).slice(0, 30), [visible])
+  const popular = pick(trending.data, 10)
+  const best = pick(top.data, 30)
+  const similar = pick(like.data, 20).filter((x) => !seed || String(x.id) !== seed.id)
+  const card = (x: Movie | Show, rank?: number) => {
+    const it = toItem(kind, x)
+    return (
+      <div key={x.id} onMouseEnter={() => onFocus?.(x)} onFocusCapture={() => onFocus?.(x)}>
+        <PosterCard item={it} rank={rank} onClick={() => openSaved(it)} onMenu={() => vodMenu(it)} />
+      </div>
+    )
+  }
+  return (
+    <>
+      {popular.length >= 3 && <Rail title="Popular this week · in your library">{popular.map((x, i) => card(x, i + 1))}</Rail>}
+      {similar.length >= 3 && seed && <Rail title={`Because you watched ${clean(seed.title).title}`}>{similar.map((x) => card(x))}</Rail>}
+      {best.length >= 3 && <Rail title="Top rated">{best.map((x) => card(x))}</Rail>}
+      {fresh.length >= 3 && <Rail title="New this week">{fresh.map((x) => card(x))}</Rail>}
+    </>
+  )
+}
+
 function BrowseHead({ kind, raw }: { kind: VodKind; raw: Movie | Show }) {
   const [, setN] = useState(0)
   const item = toItem(kind, raw)
+  const art = T.useArt(lookupOf(item))
   const show = kind === "SERIES" ? (raw as Show) : null
   const d = kind === "MOVIE" ? cachedMovieDetails(item.id) : null
   useEffect(() => {
@@ -107,17 +166,19 @@ function BrowseHead({ kind, raw }: { kind: VodKind; raw: Movie | Show }) {
     const t = window.setTimeout(() => void movieDetails(item.id).then(() => setN((x) => x + 1)).catch(() => {}), 250)
     return () => window.clearTimeout(t)
   }, [item.id])
-  const meta = (d ? [d.year, d.duration, d.genre, d.rating ? `★ ${d.rating}` : null] : show ? [show.year, show.genre, show.rating ? `★ ${show.rating}` : null] : [])
-    .filter(Boolean).join("  ·  ")
-  const plot = d?.plot ?? show?.plot
+  const c = clean(item.title)
+  const rating = art?.r ?? (d?.rating ? Number(d.rating) : show?.rating ? Number(show.rating) : null)
+  const meta = (d ? [c.year || d.year, d.duration, d.genre] : show ? [show.year, show.genre] : [c.year || null])
+    .concat([rating ? `★ ${rating}` : null, c.quality === "4K" ? "4K" : null]).filter(Boolean).join("  ·  ")
+  const plot = art?.o ?? d?.plot ?? show?.plot
   return (
     <div class="browse-head">
-      <Img src={d?.backdrop ?? show?.backdrop ?? item.image} key={item.id} />
+      <Img src={T.img(art?.b, "w1280") ?? d?.backdrop ?? show?.backdrop ?? item.image} backup={art?.b ? d?.backdrop ?? show?.backdrop ?? item.image : null} key={item.id + (art?.b ?? "")} />
       <div class="scrim-l" />
       <div class="scrim-b" />
       <div class="info">
         <div class="eyebrow">{kind === "MOVIE" ? "Movies" : "Shows"}</div>
-        <h2>{item.title}</h2>
+        <h2>{c.title}</h2>
         {meta && <div class="meta">{meta}</div>}
         {plot && <p>{plot}</p>}
       </div>

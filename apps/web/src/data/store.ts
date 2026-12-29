@@ -2,11 +2,16 @@
 // changed, so sync can keep the newest version from any device.
 import type { Account, Kind, SavedItem } from "./types"
 import { keyOf } from "./types"
+import { isIOS } from "./platform"
+
+/** Which kind of device this is, shown as "Continue from the TV". */
+export const DEVICE = isIOS() ? "iPhone" : "PC"
 
 /** t: when this profile was added or last renamed or recolored, for sync. */
 export interface Profile { id: string; name: string; color: number; t?: number }
 export interface Stamped<T> { t: number; v: T }
-export interface Progress { t: number; pos?: number; dur?: number; item?: SavedItem; del?: boolean }
+/** next: the episode after one that was finished, waiting to be started. dev: where it was last watched. */
+export interface Progress { t: number; pos?: number; dur?: number; item?: SavedItem; del?: boolean; next?: boolean; dev?: string }
 
 export const MAIN = "main"
 
@@ -60,6 +65,8 @@ export const account = {
 }
 
 export interface DeviceSettings { format: "m3u8" | "ts"; preview: "sound" | "muted" | "off"; maxConnections: number }
+/** A plan that allows only one stream at a time: Multiview can't work, so it's hidden. */
+export const oneStream = () => settings.get().maxConnections === 1
 export const settings = {
   get: (): DeviceSettings => ({ format: "m3u8", preview: "sound", maxConnections: 0, ...read<Partial<DeviceSettings>>("settings", {}) }),
   set: (patch: Partial<DeviceSettings>) => {
@@ -133,9 +140,9 @@ export function deleteProfile(id: string): boolean {
 // ---- per-profile fields ----
 
 export type Field =
-  | "favorites" | "recent" | "watched" | "hiddenCats" | "orderCats" | "hiddenChannels" | "sort" | "teams" | "leagues"
+  | "favorites" | "recent" | "watched" | "hiddenCats" | "orderCats" | "hiddenChannels" | "sort" | "teams" | "leagues" | "searches" | "tidy"
 
-export const FIELDS: Field[] = ["favorites", "recent", "watched", "hiddenCats", "orderCats", "hiddenChannels", "sort", "teams", "leagues"]
+export const FIELDS: Field[] = ["favorites", "recent", "watched", "hiddenCats", "orderCats", "hiddenChannels", "sort", "teams", "leagues", "searches", "tidy"]
 
 const fk = (field: string, profile = currentProfileId()) => `p.${profile}.${field}`
 
@@ -226,8 +233,9 @@ export function progressOf(key: string): { pos: number; dur: number } | null {
   return p && !p.del && p.dur ? { pos: p.pos ?? 0, dur: p.dur } : null
 }
 
-/** final: the save when the player closes; the ones every few seconds while playing aren't. */
-export function saveProgress(item: SavedItem, pos: number, dur: number, final = false) {
+/** final: the save when the player closes; the ones every few seconds while playing aren't.
+ *  next: for an episode, the one after it, which waits in Continue watching once this one is finished. */
+export function saveProgress(item: SavedItem, pos: number, dur: number, final = false, next?: SavedItem | null) {
   if (!dur || dur <= 0) return
   const map = progressMap()
   const key = keyOf(item)
@@ -235,12 +243,17 @@ export function saveProgress(item: SavedItem, pos: number, dur: number, final = 
   const live = !!prev && !prev.del
   const nearEnd = pos >= dur * 0.95 || (dur > 600_000 && dur - pos < 90_000)
   // Paused, or barely moved: nothing worth saving or sending.
-  if (!final && !nearEnd && live && Math.abs((prev.pos ?? 0) - pos) < 5_000) return
+  if (!final && !nearEnd && live && !prev.next && Math.abs((prev.pos ?? 0) - pos) < 5_000) return
+  // A waiting "next episode" stays put until it's actually been watched for a bit.
+  if (live && prev.next && !nearEnd && pos < 20_000) return
   if (nearEnd) markWatched(key)
-  if ((nearEnd || pos < 20_000) && !live) return
+  const nextKey = next ? keyOf(next) : null
+  const addNext = nearEnd && !!next && !!nextKey && !isWatched(nextKey) && !(map[nextKey] && !map[nextKey].del)
+  if ((nearEnd || pos < 20_000) && !live && !addNext) return
   const t = Math.max(Date.now(), (prev?.t ?? 0) + 1)
   if (nearEnd || pos < 20_000) map[key] = { t, del: true }
-  else map[key] = { t, pos, dur, item }
+  else map[key] = { t, pos, dur, item, dev: DEVICE }
+  if (addNext) map[nextKey!] = { t: t + 1, pos: 0, dur: 0, item: next!, next: true, dev: DEVICE }
   const keys = Object.keys(map).sort((a, b) => map[b].t - map[a].t)
   keys.slice(60).forEach((k) => delete map[k])
   write(progressKey(), map)
@@ -254,11 +267,12 @@ export function removeProgress(key: string) {
   changed()
 }
 
-export function continueWatching(): { item: SavedItem; pos: number; dur: number }[] {
+export interface Resume { item: SavedItem; pos: number; dur: number; next: boolean; dev?: string; t: number }
+export function continueWatching(): Resume[] {
   return Object.values(progressMap())
-    .filter((p) => !p.del && p.item && p.dur)
+    .filter((p) => !p.del && p.item && (p.dur || p.next))
     .sort((a, b) => b.t - a.t)
-    .map((p) => ({ item: p.item!, pos: p.pos ?? 0, dur: p.dur! }))
+    .map((p) => ({ item: p.item!, pos: p.next ? 0 : p.pos ?? 0, dur: p.dur ?? 0, next: !!p.next, dev: p.dev, t: p.t }))
 }
 
 let watchedAt = -1
@@ -337,6 +351,16 @@ export function setHideWatched(kind: Kind, hide: boolean) {
 }
 
 // ---- sports ----
+
+// ---- recent searches (synced) ----
+export const recentSearches = (): string[] => getField<string[]>("searches", [])
+export function addSearch(text: string) {
+  const t = text.trim()
+  if (t.length < 2) return
+  const list = recentSearches().filter((x) => x.toLowerCase() !== t.toLowerCase())
+  setField("searches", [t, ...list].slice(0, 8))
+}
+export const clearSearches = () => setField("searches", [])
 
 export const DEFAULT_LEAGUES = ["nfl", "cfb", "nba", "cbb", "nhl", "mlb"]
 export const leagues = (): string[] => getField<string[] | null>("leagues", null) ?? DEFAULT_LEAGUES

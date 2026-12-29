@@ -16,6 +16,7 @@ import { MyList } from "../screens/MyList"
 import { Search } from "../screens/Search"
 import { Settings } from "../screens/Settings"
 import { CategoryEditor, FavoritesEditor, HiddenChannels, LeaguesEditor, TeamsEditor } from "../screens/Editors"
+import { TidyPage } from "../screens/Tidy"
 import { Player } from "../screens/Player"
 import { Multiview } from "../screens/Multiview"
 
@@ -50,6 +51,7 @@ function PageView({ page }: { page: Page }) {
     case "hidden-channels": return <HiddenChannels />
     case "leagues": return <LeaguesEditor />
     case "teams": return <TeamsEditor />
+    case "tidy": return <TidyPage />
     case "profiles": return <div class="page"><ProfilePicker manage onDone={nav.pop} /></div>
   }
 }

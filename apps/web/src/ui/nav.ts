@@ -14,6 +14,7 @@ export type Page =
   | { type: "leagues" }
   | { type: "teams" }
   | { type: "profiles" }
+  | { type: "tidy" }
 
 export interface PlayRequest {
   item: SavedItem
