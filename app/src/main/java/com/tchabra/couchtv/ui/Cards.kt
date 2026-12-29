@@ -409,6 +409,33 @@ class TopSnapLayoutManager(context: Context) : LinearLayoutManager(context) {
     }
 }
 
+/**
+ * A row of buttons (seasons, categories, leagues). Left and Right always go to the next one along and stop at
+ * the ends, however long the row is and however fast the remote is pressed: the default could lose its place at
+ * the edge of the screen and jump to another part of the page.
+ */
+class PillLayoutManager(private val context: Context) : LinearLayoutManager(context, HORIZONTAL, false) {
+    override fun onInterceptFocusSearch(focused: View, direction: Int): View? {
+        val step = when (direction) {
+            View.FOCUS_RIGHT -> 1
+            View.FOCUS_LEFT -> -1
+            else -> return super.onInterceptFocusSearch(focused, direction)
+        }
+        val item = findContainingItemView(focused) ?: return super.onInterceptFocusSearch(focused, direction)
+        return findViewByPosition(getPosition(item) + step) ?: focused
+    }
+
+    /** Keeps buttons ready past both edges, so there's always a next one to go to. */
+    override fun calculateExtraLayoutSpace(state: RecyclerView.State, extraLayoutSpace: IntArray) {
+        extraLayoutSpace[0] = context.dp(480)
+        extraLayoutSpace[1] = context.dp(480)
+    }
+
+    /** Scrolls straight away: a held button would outrun a smooth scroll. */
+    override fun requestChildRectangleOnScreen(parent: RecyclerView, child: View, rect: Rect, immediate: Boolean, focusedChildVisible: Boolean): Boolean =
+        super.requestChildRectangleOnScreen(parent, child, rect, true, focusedChildVisible)
+}
+
 /** Focus a card inside a horizontal row once it's laid out. */
 fun RecyclerView.focusCard(position: Int) {
     val count = adapter?.itemCount ?: 0

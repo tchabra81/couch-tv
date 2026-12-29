@@ -193,7 +193,7 @@ class MultiViewActivity : AppCompatActivity() {
         pickGroups = findViewById(R.id.pick_groups)
         pickChannels = findViewById(R.id.pick_channels)
 
-        pickGroups.layoutManager = LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
+        pickGroups.layoutManager = PillLayoutManager(this)
         pickGroups.adapter = groupAdapter
         pickGroups.viewTreeObserver.addOnGlobalFocusChangeListener { old, new ->
             if (new == null || new.parent !== pickGroups || old?.parent === pickGroups) return@addOnGlobalFocusChangeListener

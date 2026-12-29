@@ -86,14 +86,16 @@ class SeriesActivity : AppCompatActivity(), CardActions {
         seasonList = findViewById(R.id.series_seasons)
         episodeList = findViewById(R.id.series_episodes)
 
-        seasonList.layoutManager = LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
+        seasonList.layoutManager = PillLayoutManager(this)
+        seasonList.setHasFixedSize(true)
         seasonList.adapter = seasonAdapter
         // Up or down into the seasons lands on the season being shown, not the nearest pill (which would switch seasons).
         seasonList.viewTreeObserver.addOnGlobalFocusChangeListener { old, new ->
             if (new == null || new.parent !== seasonList || old?.parent === seasonList) return@addOnGlobalFocusChangeListener
             seasonJob?.cancel()
             if (seasonList.getChildAdapterPosition(new) != selectedSeason) {
-                seasonList.findViewHolderForAdapterPosition(selectedSeason)?.itemView?.requestFocus()
+                // It may be scrolled off screen.
+                seasonList.post { seasonList.focusRow(selectedSeason) }
             }
         }
         seasonList.itemAnimator = null
@@ -168,6 +170,7 @@ class SeriesActivity : AppCompatActivity(), CardActions {
                 val target = resumeTarget()
                 val startSeason = target?.let { t -> seasons.indexOf(t.first.season) }?.takeIf { it >= 0 } ?: 0
                 showSeason(startSeason)
+                seasonList.scrollToPosition(startSeason)
                 target?.let { episodeList.scrollToPosition(it.second) }
                 renderPlayButton()
                 playButton.requestFocus()

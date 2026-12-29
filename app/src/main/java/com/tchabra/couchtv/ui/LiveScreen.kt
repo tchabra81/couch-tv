@@ -164,7 +164,7 @@ class LiveScreen(host: MainActivity) : Screen(host) {
     private val isGuide: Boolean get() = groups.getOrNull(selectedGroup)?.id == FAVORITES
 
     init {
-        pills.layoutManager = LinearLayoutManager(host, LinearLayoutManager.HORIZONTAL, false)
+        pills.layoutManager = PillLayoutManager(host)
         pills.adapter = pillAdapter
         pills.itemAnimator = null
         channelList.layoutManager = LinearLayoutManager(host)

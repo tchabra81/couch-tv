@@ -228,6 +228,10 @@ def seasons():
 if ONLY == "seasons":
     key("KEYCODE_DPAD_DOWN")
     seasons()
+    goto_tab("tab_live")
+    remote("live-pills", "DPAD_DOWN", wait=1)
+    adb("shell", "input", "keyevent", *["KEYCODE_DPAD_RIGHT"] * 30)
+    remote("live-pills-held", wait=2)
     goto_tab("top_settings", wait=1)
     remote("settings-low", "DPAD_CENTER", *["DPAD_DOWN"] * 9, wait=1)
     with open(f"{OUT}/logcat.txt", "w") as f:

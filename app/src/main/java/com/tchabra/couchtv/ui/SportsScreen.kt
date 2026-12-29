@@ -54,7 +54,7 @@ class SportsScreen(host: MainActivity) : Screen(host), GameAdapter.Listener {
     private var updatedAt = 0L
 
     init {
-        pills.layoutManager = LinearLayoutManager(host, LinearLayoutManager.HORIZONTAL, false)
+        pills.layoutManager = PillLayoutManager(host)
         pills.adapter = pillAdapter
         pills.itemAnimator = null
         grid.layoutManager = GridLayoutManager(host, 3)
