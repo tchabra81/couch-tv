@@ -29,6 +29,8 @@ import kotlinx.coroutines.launch
 /** "Surprise me": one unwatched, well-rated movie, ready to play. ⏩ (or Spin again) picks another; ☰ opens its page. */
 class SurpriseActivity : AppCompatActivity() {
     companion object {
+        private const val SPIN = "⏩  Spin again"
+
         fun open(ctx: Context) = ctx.startActivity(Intent(ctx, SurpriseActivity::class.java))
     }
 
@@ -43,6 +45,7 @@ class SurpriseActivity : AppCompatActivity() {
     private lateinit var plot: TextView
     private lateinit var backdrop: ImageView
     private lateinit var trailerButton: TextView
+    private lateinit var spinButton: TextView
     private lateinit var listButton: ImageView
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -66,8 +69,9 @@ class SurpriseActivity : AppCompatActivity() {
         val play = findViewById<TextView>(R.id.movie_play)
         play.text = "Play"
         play.setOnClickListener { current?.let { Playback.resume(this, it) } }
-        findViewById<TextView>(R.id.movie_restart).apply {
-            text = "⏩  Spin again"
+        spinButton = findViewById(R.id.movie_restart)
+        spinButton.apply {
+            text = SPIN
             setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, 0, 0)
             isVisible = true
             setOnClickListener { spin() }
@@ -87,33 +91,77 @@ class SurpriseActivity : AppCompatActivity() {
         listButton.setImageResource(if (inList) R.drawable.ic_check else R.drawable.ic_plus)
     }
 
-    private fun spin() {
-        job?.cancel()
-        job = lifecycleScope.launch {
-            val s = try {
-                Library.movies(this@SurpriseActivity)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                plot.text = "Couldn't load your movies: ${friendlyError(e)}"
-                return@launch
+    private var picking = false
+    private var hasArt = false
+
+    /** TMDB's match for the movie on screen may arrive a moment after it's shown. */
+    private val artArrived: () -> Unit = {
+        val item = current
+        if (item != null && !hasArt && !picking) Tmdb.artFor(item)?.let { art ->
+            showArt(art)
+            if (trailer == null) {
+                job?.cancel()
+                job = lifecycleScope.launch { fill(item) }
             }
-            val m = Moods.surprise(s, shown) ?: Moods.surprise(s, emptySet<String>().also { shown.clear() })
-            if (m == null) {
-                title.text = "Nothing to pick"
-                plot.text = "You've watched everything that's shown. Hidden categories aren't picked from."
-                return@launch
-            }
-            shown += Titles.movieKey(m)
-            spins++
-            show(m)
         }
     }
 
-    private suspend fun show(m: Movie) {
+    override fun onResume() {
+        super.onResume()
+        Tmdb.addListener(artArrived)
+        artArrived()
+        // It may have been added to My List on its own page.
+        if (current != null) renderList()
+    }
+
+    override fun onPause() {
+        Tmdb.removeListener(artArrived)
+        super.onPause()
+    }
+
+    private fun spin() {
+        // One pick at a time, however often the button is pressed.
+        if (picking) return
+        picking = true
+        job?.cancel()
+        spinButton.text = "Picking…"
+        job = lifecycleScope.launch {
+            try {
+                pickNext()
+            } finally {
+                picking = false
+                spinButton.text = SPIN
+            }
+            current?.let { fill(it) }
+        }
+    }
+
+    private suspend fun pickNext() {
+        val s = try {
+            Library.movies(this@SurpriseActivity)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            plot.text = "Couldn't load your movies: ${friendlyError(e)}"
+            return
+        }
+        val m = Moods.surprise(s, shown) ?: Moods.surprise(s, emptySet<String>().also { shown.clear() })
+        if (m == null) {
+            title.text = "Nothing to pick"
+            plot.text = "You've watched everything that's shown. Hidden categories aren't picked from."
+            return
+        }
+        shown += Titles.movieKey(m)
+        spins++
+        show(m)
+    }
+
+    private fun show(m: Movie) {
         val item = SavedItem.of(m)
         current = item
         trailer = null
+        // Hiding the button the remote is on would leave it nowhere.
+        if (trailerButton.isFocused) spinButton.requestFocus()
         trailerButton.isVisible = false
         renderList()
         val c = Titles.clean(m.name)
@@ -121,9 +169,22 @@ class SurpriseActivity : AppCompatActivity() {
         title.text = c.title
         val art = Tmdb.artFor(item)
         meta.text = listOfNotNull((if (c.year > 0) c.year else m.year).takeIf { it > 0 }?.toString(), (art?.rating?.toString() ?: m.rating)?.let { "★ $it" }, Titles.badge(m.name)).joinToString("  ·  ")
-        plot.text = art?.overview.orEmpty()
+        plot.text = ""
         backdrop.setImageDrawable(null)
-        Tmdb.img(art?.backdrop, "w1280")?.let { backdrop.load(it) { crossfade(true) } }
+        hasArt = false
+        art?.let { showArt(it) }
+    }
+
+    private fun showArt(art: Tmdb.Brief) {
+        hasArt = true
+        art.overview?.let { plot.text = it }
+        Tmdb.img(art.backdrop, "w1280")?.let { backdrop.load(it) { crossfade(true) } }
+        if (art.rating != null && !meta.text.contains("★")) meta.text = listOf(meta.text.toString(), "★ ${art.rating}").filter { it.isNotBlank() }.joinToString("  ·  ")
+    }
+
+    /** The slower parts: the provider's details and the trailer. */
+    private suspend fun fill(item: SavedItem) {
+        val art = Tmdb.artFor(item)
         val d = Details.movieOrNull(item.id)
         if (current?.key != item.key) return
         if (d != null) {

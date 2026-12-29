@@ -191,6 +191,14 @@ object Tmdb {
 
     fun artFor(item: SavedItem): Brief? = artFor(lookupOf(item))
 
+    /** What's already known about a title, without asking for it. For going through the whole library. */
+    fun cachedArt(l: Lookup): Brief? {
+        if (!enabled) return null
+        val k = keyOf(l)
+        if (picks().opt(k) == 0) return null
+        return art[k]?.v
+    }
+
     private fun scheduleFlush() {
         synchronized(queue) {
             if (flushQueued) return

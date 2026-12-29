@@ -598,7 +598,7 @@ object Prefs {
     /** Row ids in the order the person set, and the hidden ones. Rows not listed keep their usual place. */
     fun homeLayout(): Pair<List<String>, Set<String>> = try {
         val o = JSONObject(sp.getString(xk("home"), null) ?: "{}")
-        val order = o.optJSONArray("order")?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: emptyList()
+        val order = o.optJSONArray("order")?.let { a -> (0 until a.length()).map { a.optString(it) }.distinct() } ?: emptyList()
         val hidden = o.optJSONArray("hidden")?.let { a -> (0 until a.length()).map { a.optString(it) }.toSet() } ?: emptySet()
         order to hidden
     } catch (e: Exception) {

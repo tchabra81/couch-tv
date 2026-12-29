@@ -264,7 +264,7 @@ class HomeScreen(host: MainActivity) : Screen(host), CardActions, GameAdapter.Li
             }
         }
         teamAdapter.submit(statuses)
-        if (teamsRow.parent !== railsBox && "teams" in orderedRowIds()) {
+        if (teamAdapter.itemCount > 0 && teamsRow.parent !== railsBox && "teams" in orderedRowIds()) {
             railSignature = null
             renderRails(rails.ifEmpty { buildRails(Prefs.continueWatching()) })
             state.hide()

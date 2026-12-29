@@ -57,12 +57,14 @@ class EditHomeActivity : AppCompatActivity() {
         order = ArrayList(saved.filter { it in ids } + ids.filter { it !in saved })
         hidden = HashSet(hide.filter { it in ids })
         moving = -1
-        adapter.notifyDataSetChanged()
+        if (adapter.shownCount == order.size) adapter.refreshInPlace() else adapter.notifyDataSetChanged()
+        adapter.shownCount = order.size
     }
 
     private fun save() {
         Prefs.setHomeLayout(order, hidden)
-        adapter.notifyDataSetChanged()
+        // In place: a full refresh would throw the remote's focus somewhere else.
+        adapter.refreshInPlace()
     }
 
     private fun drop() {
@@ -81,6 +83,8 @@ class EditHomeActivity : AppCompatActivity() {
     }
 
     private inner class Adapter : RecyclerView.Adapter<Adapter.Holder>() {
+        var shownCount = 0
+
         inner class Holder(v: View) : RecyclerView.ViewHolder(v) {
             val icon: ImageView = v.findViewById(R.id.arr_icon)
             val name: TextView = v.findViewById(R.id.arr_name)

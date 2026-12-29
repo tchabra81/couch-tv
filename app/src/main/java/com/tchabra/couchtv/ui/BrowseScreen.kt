@@ -169,6 +169,18 @@ class BrowseScreen(host: MainActivity, private val kind: Kind) : Screen(host), C
         host.lifecycleScope.launch {
             val rails = buildRails() ?: return@launch
             categoryRails = rails
+            // The mood row follows hidden categories and watched movies too.
+            val id = mood
+            if (moodRail != null && id != null) {
+                val rail = Moods.ALL.firstOrNull { it.id == id }?.let { moodRailFor(it) }
+                if (mood == id) {
+                    moodRail = rail
+                    if (rail == null) {
+                        mood = null
+                        moodChips.forEach { (_, chip) -> chip.isSelected = false }
+                    }
+                }
+            }
             submit(keepFocus = true)
             loadSmart()
         }
@@ -243,20 +255,30 @@ class BrowseScreen(host: MainActivity, private val kind: Kind) : Screen(host), C
         }
         val m = Moods.ALL.firstOrNull { it.id == id } ?: return
         moodJob = host.lifecycleScope.launch {
-            val s = Library.movieSection ?: return@launch
-            val picks = Moods.pick(m, s)
+            val rail = moodRailFor(m)
             if (mood != id) return@launch
-            if (picks.isEmpty()) {
-                moodRail = null
+            // Only move the remote if it's still on the moods: they may have gone on to something else meanwhile.
+            val follow = host.isCurrent(this@BrowseScreen) && controls.hasFocus()
+            moodRail = rail
+            if (rail == null) {
+                mood = null
+                moodChips.forEach { (_, chip) -> chip.isSelected = false }
                 submit(keepFocus = true)
-                host.toast("Nothing in your library for ${m.label} yet")
-                return@launch
+                if (host.isCurrent(this@BrowseScreen)) host.toast("Nothing in your library for ${m.label} yet")
+            } else if (follow) {
+                submitRows(keepFocus = false)
+                // Straight to the picks; Up goes back to the moods.
+                list.post { list.focusRail(0, 0) }
+            } else {
+                submit(keepFocus = true)
             }
-            moodRail = Rail("mood", "${m.label} · from your library", picks.map { poster(SavedItem.of(it)) })
-            submitRows(keepFocus = false)
-            // Straight to the picks; Up goes back to the moods.
-            list.post { list.focusRail(0, 0) }
         }
+    }
+
+    private suspend fun moodRailFor(m: Moods.Mood): Rail? {
+        val s = Library.movieSection ?: return null
+        val picks = Moods.pick(m, s)
+        return if (picks.isEmpty()) null else Rail("mood", "${m.label} · from your library", picks.map { poster(SavedItem.of(it)) })
     }
 
     private fun poster(item: SavedItem, rank: Int = 0) = Card(item, CardStyle.POSTER, title = Titles.title(item.title), badge = Titles.badge(item.title), rank = rank)
