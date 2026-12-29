@@ -98,7 +98,7 @@ class SurpriseActivity : AppCompatActivity() {
                 plot.text = "Couldn't load your movies: ${friendlyError(e)}"
                 return@launch
             }
-            val m = Moods.surprise(s, shown) ?: Moods.surprise(s, emptySet().also { shown.clear() })
+            val m = Moods.surprise(s, shown) ?: Moods.surprise(s, emptySet<String>().also { shown.clear() })
             if (m == null) {
                 title.text = "Nothing to pick"
                 plot.text = "You've watched everything that's shown. Hidden categories aren't picked from."

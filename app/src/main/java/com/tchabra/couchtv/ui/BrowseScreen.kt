@@ -244,15 +244,15 @@ class BrowseScreen(host: MainActivity, private val kind: Kind) : Screen(host), C
         val m = Moods.ALL.firstOrNull { it.id == id } ?: return
         moodJob = host.lifecycleScope.launch {
             val s = Library.movieSection ?: return@launch
-            val list = Moods.pick(m, s)
+            val picks = Moods.pick(m, s)
             if (mood != id) return@launch
-            if (list.isEmpty()) {
+            if (picks.isEmpty()) {
                 moodRail = null
                 submit(keepFocus = true)
                 host.toast("Nothing in your library for ${m.label} yet")
                 return@launch
             }
-            moodRail = Rail("mood", "${m.label} · from your library", list.map { poster(SavedItem.of(it)) })
+            moodRail = Rail("mood", "${m.label} · from your library", picks.map { poster(SavedItem.of(it)) })
             submitRows(keepFocus = false)
             // Straight to the picks; Up goes back to the moods.
             list.post { list.focusRail(0, 0) }
