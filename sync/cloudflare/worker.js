@@ -243,9 +243,9 @@ const LISTS = {
 }
 
 // Pages of a list. A wrong key, or every page failing, is an error rather than an empty list the apps would keep.
-async function pagesOf(env, path, count) {
+async function pagesOf(env, path, count, params = {}) {
   let failed = false
-  const all = await Promise.all(Array.from({ length: count }, (_, i) => tmdb(env, path, { page: i + 1 }).catch((e) => {
+  const all = await Promise.all(Array.from({ length: count }, (_, i) => tmdb(env, path, { ...params, page: i + 1 }).catch((e) => {
     if (e && e.message === "key") throw e
     failed = true
     return null
@@ -257,6 +257,25 @@ async function pagesOf(env, path, count) {
 async function list(env, kind, name) {
   const [path, pages] = LISTS[name](kind)
   const all = await pagesOf(env, path, pages)
+  const seen = new Set()
+  return all.flatMap((r) => (r && r.results) || []).filter((x) => !seen.has(x.id) && seen.add(x.id)).map((x) => brief(x, kind)).map(({ o, ...rest }) => rest)
+}
+
+// "In the mood for…": popular titles of a kind, for the apps to match against the library.
+const MOODS = {
+  funny: { with_genres: "35" },
+  edge: { with_genres: "53|28|80" },
+  feelgood: { with_genres: "10751|16|10402" },
+  date: { with_genres: "10749" },
+  scary: { with_genres: "27" },
+  short: { "with_runtime.gte": 60, "with_runtime.lte": 100 },
+  big: { with_genres: "28|12|878" },
+  acclaimed: { "vote_average.gte": 7.8, "vote_count.gte": 2000 },
+}
+
+async function discover(env, kind, mood) {
+  const params = { sort_by: "popularity.desc", "vote_count.gte": 150, include_adult: "false", ...MOODS[mood] }
+  const all = await pagesOf(env, `/discover/${kind}`, 8, params)
   const seen = new Set()
   return all.flatMap((r) => (r && r.results) || []).filter((x) => !seen.has(x.id) && seen.add(x.id)).map((x) => brief(x, kind)).map(({ o, ...rest }) => rest)
 }
@@ -307,6 +326,8 @@ async function serveMedia(req, env, url) {
     const id = url.searchParams.get("id") || ""
     if (url.pathname === "/tmdb/details" && /^\d+$/.test(id)) return json((await details(env, kind, id)) || { error: "Not found" }, 7 * 24 * HOUR)
     if (url.pathname === "/tmdb/similar" && /^\d+$/.test(id)) return json({ results: await similar(env, kind, id) }, 7 * 24 * HOUR)
+    const mood = url.searchParams.get("mood") || ""
+    if (url.pathname === "/tmdb/discover" && MOODS[mood]) return json({ results: await discover(env, kind, mood) }, 12 * HOUR)
     const name = url.searchParams.get("list") || ""
     if (url.pathname === "/tmdb/list" && LISTS[name]) return json({ results: await list(env, kind, name) }, 6 * HOUR)
   } catch (e) {
