@@ -8,6 +8,7 @@ import xml.etree.ElementTree as ET
 
 OUT = sys.argv[1]
 APK = sys.argv[2]
+ONLY = sys.argv[3] if len(sys.argv) > 3 else ""
 PKG = "com.tchabra.couchtv"
 os.makedirs(OUT, exist_ok=True)
 step = 0
@@ -191,6 +192,47 @@ def goto_tab(name, wait=6):
     time.sleep(wait)
     log(f"goto {name}: on {focused()}")
 
+
+def season_shown():
+    """Season pills on screen, with the one the remote is on in brackets."""
+    xml = dump()
+    try:
+        root = ET.fromstring(xml[xml.find("<"):])
+    except ET.ParseError:
+        return "?"
+    return " ".join(("[%s]" if n.get("focused") == "true" else "%s") % n.get("text")[7:] for n in root.iter("node") if re.match(r"Season \d+$", n.get("text", "")))
+
+
+def seasons():
+    """A show with 34 seasons: every one can be reached, slowly and with the button held down."""
+    goto_tab("tab_shows")
+    remote("seasons-open", "DPAD_DOWN", "DPAD_DOWN", "DPAD_CENTER", wait=6)
+    remote("seasons-row", "DPAD_DOWN", wait=1)
+    log("pills: " + season_shown())
+    for i in range(12):
+        key("KEYCODE_DPAD_RIGHT", pause=0.8)
+        log("pills: " + season_shown())
+    remote("seasons-slow")
+    remote("seasons-episodes", "DPAD_DOWN", "DPAD_RIGHT")
+    remote("seasons-back-up", "DPAD_UP")
+    log("pills: " + season_shown())
+    adb("shell", "input", "keyevent", *["KEYCODE_DPAD_RIGHT"] * 40)
+    remote("seasons-held", wait=2)
+    log("pills: " + season_shown())
+    adb("shell", "input", "keyevent", *["KEYCODE_DPAD_LEFT"] * 15)
+    remote("seasons-held-left", wait=2)
+    log("pills: " + season_shown())
+    remote("seasons-exit", "BACK", wait=2)
+
+
+if ONLY == "seasons":
+    key("KEYCODE_DPAD_DOWN")
+    seasons()
+    goto_tab("top_settings", wait=1)
+    remote("settings-low", "DPAD_CENTER", *["DPAD_DOWN"] * 9, wait=1)
+    with open(f"{OUT}/logcat.txt", "w") as f:
+        f.write(adb("logcat", "-d").stdout)
+    sys.exit(0)
 
 # Everything from here on uses only the remote, the way it's used on the Fire TV.
 key("KEYCODE_DPAD_DOWN")

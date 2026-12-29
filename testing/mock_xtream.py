@@ -125,7 +125,7 @@ def answer(q):
         ep = lambda s, n: {"id": f"{sid}{s}{n}", "episode_num": n, "title": f"Episode {n}", "container_extension": "mkv", "season": s,
                            "info": {"duration_secs": 2600, "movie_image": f"{BASE}/img/e{sid}{s}{n}.png", "plot": "Stuff."}}
         return {"seasons": [], "info": {"name": "Show", "cover": f"{BASE}/img/s.png", "plot": "A show.", "genre": "Drama", "releaseDate": "2020-01-01"},
-                "episodes": {"1": [ep(1, n) for n in range(1, 9)], "2": [ep(2, n) for n in range(1, 7)]}}
+                "episodes": {str(s): [ep(s, n) for n in range(1, 12)] for s in range(1, 35)}}  # A long one, like Dancing with the Stars.
     return []
 
 

@@ -7,6 +7,10 @@ on:
         description: "Build the app from this branch instead of using the latest release"
         type: boolean
         default: false
+      only:
+        description: "Run just one part (seasons), or leave empty for everything"
+        type: string
+        default: ""
 
 permissions:
   contents: write
@@ -51,7 +55,7 @@ jobs:
           force-avd-creation: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -memory 2048
           disable-animations: true
-          script: python3 testing/drive_tv.py out CouchTV.apk
+          script: python3 testing/drive_tv.py out CouchTV.apk "${{ inputs.only }}"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
