@@ -125,6 +125,13 @@ class MovieActivity : AppCompatActivity(), CardActions {
         return super.onKeyUp(keyCode, event)
     }
 
+    /** Keeps the text column clear of "More like this": with a version button or a resume bar, the tagline goes and the plot is shorter. */
+    private fun fitColumn() {
+        val busy = findViewById<View>(R.id.movie_version).isVisible || findViewById<View>(R.id.movie_progress_row).isVisible
+        findViewById<TextView>(R.id.movie_plot).maxLines = if (busy) 2 else 3
+        if (busy) findViewById<View>(R.id.movie_tagline).isVisible = false
+    }
+
     private fun renderTrailer() {
         trailerButton.isVisible = (providerTrailer ?: tmdbTrailer) != null
     }
@@ -149,10 +156,11 @@ class MovieActivity : AppCompatActivity(), CardActions {
             val button = findViewById<TextView>(R.id.movie_version)
             fun label() {
                 val m = copies.firstOrNull { it.id.toString() == item.id } ?: copies.first()
-                button.text = "${Titles.versionLabel(m)}  ▾"
+                button.text = "${Titles.versionShort(m)}  ▾"
             }
             label()
             button.isVisible = true
+            fitColumn()
             button.setOnClickListener {
                 val current = copies.indexOfFirst { it.id.toString() == item.id }.coerceAtLeast(0)
                 androidx.appcompat.app.AlertDialog.Builder(this@MovieActivity)
@@ -198,6 +206,7 @@ class MovieActivity : AppCompatActivity(), CardActions {
             tmdbTrailer = d.trailer
             renderTrailer()
             d.tagline?.let { t -> findViewById<TextView>(R.id.movie_tagline).apply { text = t; isVisible = true } }
+            fitColumn()
             val meta = listOfNotNull(
                 (if (d.brief.year > 0) d.brief.year.toString() else null), d.cert,
                 d.runtime.takeIf { it > 0 }?.let { if (it >= 60) "${it / 60}h ${it % 60}m" else "${it}m" },
@@ -245,6 +254,7 @@ class MovieActivity : AppCompatActivity(), CardActions {
             progressRow.isVisible = true
             progress.progress = (p.first * 100 / p.second).toInt()
             progressText.text = minutesLeft(p.first, p.second)
+            if (::trailerButton.isInitialized) fitColumn()
         } else {
             playButton.text = "Play"
             restartButton.isVisible = false
@@ -257,7 +267,8 @@ class MovieActivity : AppCompatActivity(), CardActions {
             try {
                 val d = Details.movie(item.id)
                 if (d.name.isNotBlank()) findViewById<TextView>(R.id.movie_title).text = Titles.title(d.name)
-                if (d.ext.isNotBlank() && d.ext != item.ext) item = item.copy(ext = d.ext)
+                // These details are for the copy that was opened; leave a different picked copy alone.
+                if (d.ext.isNotBlank() && item.id == base?.id && d.ext != item.ext) item = item.copy(ext = d.ext)
                 providerTrailer = Tmdb.youtubeId(d.trailer)
                 renderTrailer()
                 findViewById<TextView>(R.id.movie_meta).text = listOfNotNull(

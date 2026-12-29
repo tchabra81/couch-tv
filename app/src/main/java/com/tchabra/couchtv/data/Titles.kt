@@ -55,7 +55,10 @@ object Titles {
             val m = PREFIX.find(s) ?: break
             val tag = m.groupValues[1].uppercase()
             if (m.range.first != 0 || tag !in TAGS || m.value.length >= s.length) break
-            if (tag in WORDLIKE && !Regex("^\\s*[\\[(|┃【]|\\s-\\s|\\s–\\s").containsMatchIn(m.value)) break
+            // Provider tags are capitals ("EN - ", "US:"); "Up - ..." and "It: ..." are titles.
+            if (m.groupValues[1] != m.groupValues[1].uppercase()) break
+            // "IT: Chapter Two" is a title, not an Italian tag.
+            if (tag in WORDLIKE && Regex("^\\s*${tag}\\s*:\\s*(Chapter|Welcome)", RegexOption.IGNORE_CASE).containsMatchIn(s)) break
             note(tag)
             s = s.substring(m.value.length)
         }
@@ -161,6 +164,17 @@ object Titles {
 
     fun badge(name: String): String? = when (clean(name).quality) { Quality.UHD -> "4K"; else -> null }
 
+    /** Short, for a button: "4K", "FR · HD", or the file type when nothing else differs. */
+    fun versionShort(m: Movie): String {
+        val c = clean(m.name)
+        val parts = listOfNotNull(
+            c.lang?.takeIf { it != "EN" },
+            when (c.quality) { Quality.UHD -> "4K"; Quality.HD -> "HD"; Quality.SD -> "SD"; null -> null },
+            if (c.hdr) "HDR" else null
+        )
+        return parts.joinToString(" · ").ifEmpty { m.ext.uppercase() }
+    }
+
     fun versionLabel(m: Movie): String {
         val c = clean(m.name)
         return listOfNotNull(
@@ -202,8 +216,9 @@ object Titles {
     fun prepare(name: String): Prepared {
         // The year stays searchable ("wonder woman 1984" finds "Wonder Woman 1984 (2020)").
         val c = clean(name)
-        val words = fold(c.title + if (c.year > 0) " ${c.year}" else "").split(NON_ALNUM).filter { it.isNotEmpty() }
-        return Prepared(words.joinToString(""), words)
+        val words = fold(c.title).split(NON_ALNUM).filter { it.isNotEmpty() }
+        // The year is a word too, but not part of the whole name, so an exact title still scores as exact.
+        return Prepared(words.joinToString(""), if (c.year > 0) words + c.year.toString() else words)
     }
 
     class Query(val full: String, val words: List<String>, val digits: Boolean, val text: String)

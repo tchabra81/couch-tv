@@ -46,6 +46,14 @@ object Finder {
     @Synchronized
     fun run(text: String, channels: List<LiveChannel>, movies: List<Movie>, shows: List<Show>, games: List<Game>, alive: () -> Boolean = { true }): Results {
         this.alive = alive
+        try {
+            return runInner(text, channels, movies, shows, games)
+        } finally {
+            this.alive = { true }
+        }
+    }
+
+    private fun runInner(text: String, channels: List<LiveChannel>, movies: List<Movie>, shows: List<Show>, games: List<Game>): Results {
         val q = Titles.query(text)
         if (q.full.isEmpty()) return EMPTY
         fun pass(typos: Boolean): List<List<Pair<Any, Double>>> {

@@ -44,6 +44,7 @@ import com.tchabra.couchtv.util.toast
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -75,6 +76,17 @@ class SearchScreen(host: MainActivity) : Screen(host), CardActions, GameAdapter.
     private var gameMatches: Map<String, List<GameChannel>> = emptyMap()
 
     private var query = ""
+    /** Matching games to channels, which can still be running when a game is picked. */
+    private var matchJob: kotlinx.coroutines.Deferred<Map<String, List<GameChannel>>>? = null
+
+    private fun withMatches(then: () -> Unit) {
+        val job = matchJob
+        if (job == null || job.isCompleted) return then()
+        host.lifecycleScope.launch {
+            gameMatches = try { job.await() } catch (e: CancellationException) { gameMatches }
+            then()
+        }
+    }
     private var found: Finder.Results = Finder.EMPTY
     private var searchJob: Job? = null
     private var lastKey: View? = null
@@ -90,6 +102,13 @@ class SearchScreen(host: MainActivity) : Screen(host), CardActions, GameAdapter.
         buildKeys()
         input.isFocusable = false
         input.isFocusableInTouchMode = false
+        // Closed with the keyboard's own Back: the box stops taking focus again.
+        input.setOnFocusChangeListener { _, has ->
+            if (!has) input.post {
+                input.isFocusable = false
+                input.isFocusableInTouchMode = false
+            }
+        }
         input.doAfterTextChanged { if (input.hasFocus()) setQuery(it?.toString().orEmpty()) }
         input.setOnEditorActionListener { _, actionId, event ->
             val enter = event != null && event.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN
@@ -150,6 +169,7 @@ class SearchScreen(host: MainActivity) : Screen(host), CardActions, GameAdapter.
         val imm = host.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
         imm?.hideSoftInputFromWindow(input.windowToken, 0)
         // The hidden box only takes focus while the keyboard is open, so the remote can't get lost in it.
+        if (input.hasFocus()) (lastKey ?: firstKey)?.requestFocus()
         input.isFocusable = false
         input.isFocusableInTouchMode = false
     }
@@ -160,7 +180,10 @@ class SearchScreen(host: MainActivity) : Screen(host), CardActions, GameAdapter.
         host.lifecycleScope.launch {
             try {
                 Sports.games(Prefs.leagues() + Prefs.myTeams().map { it.first.substringBefore(':') })
-                if (query.isNotBlank() && host.isCurrent(this@SearchScreen)) runSearch()
+                // Again with today's games, through the same job as typing so a newer search replaces it.
+                if (query.isNotBlank() && host.isCurrent(this@SearchScreen) && searchJob?.isActive != true) {
+                    searchJob = host.lifecycleScope.launch { runSearch() }
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -182,8 +205,7 @@ class SearchScreen(host: MainActivity) : Screen(host), CardActions, GameAdapter.
 
     /** Voice search and "Search for…" from other screens land here. */
     fun searchFor(text: String) {
-        focusAfter = true
-        setQuery(text, delayMs = 0)
+        setQuery(text, delayMs = 0, focusResults = text.isNotBlank())
         if (text.isBlank()) focusContent()
     }
 
@@ -216,7 +238,8 @@ class SearchScreen(host: MainActivity) : Screen(host), CardActions, GameAdapter.
         return false
     }
 
-    private fun setQuery(text: String, run: Boolean = true, delayMs: Long = 220) {
+    private fun setQuery(text: String, run: Boolean = true, delayMs: Long = 220, focusResults: Boolean = false) {
+        focusAfter = focusResults
         query = text.take(60)
         queryView.text = if (query.isEmpty()) "Search" else "$query▏"
         queryView.setTextColor(ContextCompat.getColor(host, if (query.isEmpty()) R.color.text_dim else R.color.text))
@@ -273,7 +296,9 @@ class SearchScreen(host: MainActivity) : Screen(host), CardActions, GameAdapter.
         }
         // Channels for the games come after: the rest of the results don't wait for them.
         if (live != null && r.games.isNotEmpty()) {
-            gameMatches = GameActions.matchAll(r.games, live)
+            val job = host.lifecycleScope.async { GameActions.matchAll(r.games, live) }
+            matchJob = job
+            gameMatches = job.await()
             if (text == query) gameAdapter.submit(r.games, gameMatches)
         }
     }
@@ -348,7 +373,7 @@ class SearchScreen(host: MainActivity) : Screen(host), CardActions, GameAdapter.
                 metaView.text = listOfNotNull(if (g.isLive) "Live" else null, g.detail.ifBlank { null }, g.league.short).joinToString(" · ")
                 topView.setOnClickListener {
                     remember()
-                    GameActions.watch(host, g, gameMatches, found.games)
+                    withMatches { GameActions.watch(host, g, gameMatches, found.games) }
                 }
             }
             is Finder.Hit.ChannelHit -> {
@@ -396,7 +421,7 @@ class SearchScreen(host: MainActivity) : Screen(host), CardActions, GameAdapter.
                 is Finder.Hit.MovieHit -> MovieActivity.open(host, SavedItem.of(hit.movie))
                 is Finder.Hit.ShowHit -> SeriesActivity.open(host, SavedItem.of(hit.show))
                 is Finder.Hit.ChannelHit -> ChannelMenu.show(host, SavedItem.of(hit.channel)) {}
-                is Finder.Hit.GameHit -> GameActions.menu(host, hit.game, gameMatches) {}
+                is Finder.Hit.GameHit -> withMatches { GameActions.menu(host, hit.game, gameMatches) {} }
             }
             true
         }
@@ -428,10 +453,10 @@ class SearchScreen(host: MainActivity) : Screen(host), CardActions, GameAdapter.
 
     override fun onGameClick(game: Game, index: Int) {
         remember()
-        GameActions.watch(host, game, gameMatches, gameAdapter.games)
+        withMatches { GameActions.watch(host, game, gameMatches, gameAdapter.games) }
     }
 
     override fun onGameMenu(game: Game, index: Int) {
-        GameActions.menu(host, game, gameMatches) { gameAdapter.refreshInPlace() }
+        withMatches { GameActions.menu(host, game, gameMatches) { gameAdapter.refreshInPlace() } }
     }
 }

@@ -116,7 +116,8 @@ object Tidy {
         if (items.isNotEmpty()) Prefs.hideChannels(items)
         // Only the keys: the channels themselves are already in the hidden list, and the record syncs.
         val keys = prev.optJSONArray("channelKeys") ?: JSONArray()
-        items.forEach { keys.put(it.key) }
+        val have = (0 until keys.length()).map { keys.optString(it) }.toHashSet()
+        items.forEach { if (have.add(it.key)) keys.put(it.key) }
         val rec = JSONObject().put("at", System.currentTimeMillis()).put("done", true).put("cats", byKind).put("channelKeys", keys)
         prev.optJSONArray("channels")?.let { rec.put("channels", it) }
         Prefs.setTidyRecord(rec)

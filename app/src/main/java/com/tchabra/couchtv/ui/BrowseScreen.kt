@@ -106,11 +106,15 @@ class BrowseScreen(host: MainActivity, private val kind: Kind) : Screen(host), C
 
     override fun onShown() {
         Tmdb.addListener(artArrived)
+        artArrived()
         if (!loaded && !loading) load(false) else if (!rebuildIfArranged()) refreshMyList()
     }
 
     override fun onResume() {
-        if (host.isCurrent(this)) Tmdb.addListener(artArrived)
+        if (host.isCurrent(this)) {
+            Tmdb.addListener(artArrived)
+            artArrived()
+        }
         if (loaded && host.isCurrent(this) && !rebuildIfArranged()) refreshMyList()
     }
 
@@ -163,7 +167,7 @@ class BrowseScreen(host: MainActivity, private val kind: Kind) : Screen(host), C
                 val visible = Arrange.visible(Kind.MOVIE, s) { it.categoryId }
                 val hideWatched = Prefs.hideWatched(Kind.MOVIE)
                 // Watched in any copy counts as watched.
-                val watchedKeys = if (hideWatched) visible.filter { Prefs.isWatched("MOVIE:${it.id}") }.map { Titles.movieKey(it) }.toHashSet() else emptySet()
+                val watchedKeys = if (hideWatched) s.items.filter { Prefs.isWatched("MOVIE:${it.id}") }.map { Titles.movieKey(it) }.toHashSet() else emptySet()
                 fun unwatched(list: List<Movie>) = if (watchedKeys.isEmpty()) list else list.filter { Titles.movieKey(it) !in watchedKeys }
                 val latest = unwatched(Titles.oneEach(visible.sortedByDescending { it.added }.take(80))).take(40)
                 if (latest.isNotEmpty() && latest.first().added > 0) {

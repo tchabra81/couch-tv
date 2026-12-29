@@ -564,11 +564,22 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun currentGameKey(): String? = items.getOrNull(player.currentMediaItemIndex)?.let { Sports.gameOnChannel(it.streamId)?.key }
 
-    private fun nextGame() = lifecycleScope.launch {
+    /** The one games lookup in flight (☰ or ⏩); a newer press, the channel list or leaving replaces it. */
+    private var gamesJob: Job? = null
+
+    private val started get() = lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+
+    private fun nextGame() {
+        gamesJob?.cancel()
+        gamesJob = lifecycleScope.launch { nextGameNow() }
+    }
+
+    private suspend fun nextGameNow() {
         val list = computeLiveGames().filter { it.second != null }
+        if (!started) return
         if (list.isEmpty()) {
             toast("No live games on your channels right now")
-            return@launch
+            return
         }
         val playing = items.getOrNull(player.currentMediaItemIndex)?.streamId
         val at = list.indexOfFirst { it.first.key == currentGameKey() }
@@ -577,15 +588,22 @@ class PlayerActivity : AppCompatActivity() {
         val ch = pick?.second
         if (pick == null || ch == null) {
             toast("This is the only live game on your channels")
-            return@launch
+            return
         }
         toast("Next game: ${pick.first.away.abbr.ifBlank { pick.first.away.short }} at ${pick.first.home.abbr.ifBlank { pick.first.home.short }}")
         tuneTo(SavedItem.of(ch))
     }
 
     /** ☰: every live game, with OK to switch. Multiview is offered here on plans with more than one stream. */
-    private fun showGames() = lifecycleScope.launch {
-        liveGames = computeLiveGames()
+    private fun showGames() {
+        gamesJob?.cancel()
+        gamesJob = lifecycleScope.launch { showGamesNow() }
+    }
+
+    private suspend fun showGamesNow() {
+        val list = computeLiveGames()
+        if (!started) return
+        liveGames = list
         overlay.isVisible = false
         gamesMode = true
         findViewById<View>(R.id.panel_left).visibility = View.INVISIBLE
@@ -607,7 +625,7 @@ class PlayerActivity : AppCompatActivity() {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            return@launch
+            return
         }
         if (gamesMode && panel.isVisible) {
             val fresh = computeLiveGames(fresh = true)
@@ -637,6 +655,7 @@ class PlayerActivity : AppCompatActivity() {
     // ---- channel list without leaving the picture ----
 
     private fun showPanel() {
+        gamesJob?.cancel()
         overlay.isVisible = false
         gamesMode = false
         findViewById<View>(R.id.panel_left).visibility = View.VISIBLE
@@ -677,6 +696,7 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun hidePanel() {
         handler.removeCallbacks(closePanel)
+        gamesJob?.cancel()
         gamesMode = false
         panel.isVisible = false
         playerView.requestFocus()
@@ -897,6 +917,7 @@ class PlayerActivity : AppCompatActivity() {
         super.onStop()
         if (!::player.isInitialized) return
         handler.removeCallbacks(progressSaver)
+        gamesJob?.cancel()
         saveProgress(final = true)
         player.playWhenReady = false
         // Free the stream (live or not) so the plan's one connection isn't held while the app is in the background.

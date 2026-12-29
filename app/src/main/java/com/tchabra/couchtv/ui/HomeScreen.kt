@@ -141,8 +141,16 @@ class HomeScreen(host: MainActivity) : Screen(host), CardActions, GameAdapter.Li
         }
     }
 
+    private var arrangeSeen = Prefs.arrangeVersion
+
     override fun onShown() {
         Tmdb.addListener(artArrived)
+        artArrived()
+        // Categories hidden since (Tidy, or Edit categories): rebuild the "Recently added" rows.
+        if (libraryLoaded && arrangeSeen != Prefs.arrangeVersion && loadJob?.isActive != true) {
+            arrangeSeen = Prefs.arrangeVersion
+            load()
+        }
         refresh()
         if (!libraryLoaded && loadJob?.isActive != true) load()
         startGames()
@@ -151,6 +159,11 @@ class HomeScreen(host: MainActivity) : Screen(host), CardActions, GameAdapter.Li
     override fun onResume() {
         if (host.isCurrent(this)) {
             Tmdb.addListener(artArrived)
+            artArrived()
+            if (libraryLoaded && arrangeSeen != Prefs.arrangeVersion && loadJob?.isActive != true) {
+                arrangeSeen = Prefs.arrangeVersion
+                load()
+            }
             refresh()
             startGames()
         }
@@ -577,7 +590,8 @@ class HomeScreen(host: MainActivity) : Screen(host), CardActions, GameAdapter.Li
     }
 
     private fun renderRails(list: List<Rail>) {
-        val signature = list.joinToString("|") { r -> r.id + ":" + r.cards.joinToString(",") { it.item.key + it.progress } }
+        val showTidy = tidyCount >= 5 && !Tidy.done()
+        val signature = "tidy:$showTidy|" + list.joinToString("|") { r -> r.id + ":" + r.cards.joinToString(",") { it.item.key + it.progress + (it.chip ?: "") } }
         if (signature == railSignature) {
             // Same rows; just let live cards pick up what's on now.
             for (i in 0 until railsBox.childCount) {
@@ -604,7 +618,7 @@ class HomeScreen(host: MainActivity) : Screen(host), CardActions, GameAdapter.Li
 
         rails = list
         railsBox.removeAllViews()
-        if (tidyCount >= 5 && !Tidy.done()) railsBox.addView(tidyCard)
+        if (showTidy) railsBox.addView(tidyCard)
         if (teamAdapter.itemCount > 0 && Prefs.myTeams().isNotEmpty()) railsBox.addView(teamsRow)
         if (gameAdapter.itemCount > 0) railsBox.addView(gamesRow)
         list.forEach { inflateRail(railsBox, it, this, host.lifecycleScope) }
@@ -612,10 +626,13 @@ class HomeScreen(host: MainActivity) : Screen(host), CardActions, GameAdapter.Li
         if (focusRail != null) {
             val target = (0 until railsBox.childCount).firstOrNull { railsBox.getChildAt(it).tag == focusRail }
                 ?: focusRow.coerceAtMost(railsBox.childCount - 1)
-            val targetList = if (target >= 0) railsBox.getChildAt(target).findViewById<RecyclerView?>(R.id.rail_list) else null
+            val targetView = if (target >= 0) railsBox.getChildAt(target) else null
+            val targetList = targetView?.findViewById<RecyclerView?>(R.id.rail_list)
             if (targetList != null) {
                 targetList.focusCard(focusIndex)
-            } else if (primary.isVisible) {
+            } else if (targetView === tidyCard) {
+                tidyCard.findViewById<View>(R.id.tidy_review).requestFocus()
+            } else if (hero.isVisible && primary.isVisible) {
                 primary.requestFocus()
             } else {
                 focusContent()
