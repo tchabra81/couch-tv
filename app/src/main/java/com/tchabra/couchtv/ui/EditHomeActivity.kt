@@ -33,7 +33,7 @@ class EditHomeActivity : AppCompatActivity() {
         list.itemAnimator = null
         findViewById<TextView>(R.id.arrange_title).text = "Edit Home"
         findViewById<TextView>(R.id.arrange_hint).text =
-            "OK shows or hides a row. ☰ picks it up: move it with ▲ ▼, then OK to drop it. Just for ${Prefs.currentProfile().name}, on every device."
+            "OK shows or hides a row. ☰ picks it up: move it with ▲ ▼, then OK to drop it. Just for ${Prefs.currentProfile().name}."
         findViewById<TextView>(R.id.arrange_show_all).setOnClickListener {
             hidden.clear()
             save()

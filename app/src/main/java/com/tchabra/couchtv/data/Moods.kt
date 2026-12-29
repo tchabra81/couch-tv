@@ -26,23 +26,26 @@ object Moods {
 
     fun available(): List<Mood> = ALL.filter { !it.needsTmdb || Tmdb.enabled }
 
-    private class Pool(val section: Section<Movie>, val version: Int, val watched: Int, val movies: List<Movie>)
+    private class Pool(val section: Section<Movie>, val version: Int, val watched: Int, val movies: List<Movie>) {
+        /** Finds a TMDB title among [movies]. Built once, on first use. */
+        val find by lazy { Tmdb.libraryIndex(movies, { it.name }, { it.tmdb }, { it.year }) }
+    }
     @Volatile private var lastPool: Pool? = null
 
     /**
      * Movies that are shown (not in hidden categories), one card per title in its best copy, without the ones
      * already watched. Kept until something it depends on changes: working it out takes a moment on a big library.
      */
-    private fun pool(s: Section<Movie>): List<Movie> {
+    @Synchronized
+    private fun pool(s: Section<Movie>): Pool {
         val watchedIds = s.items.filter { Prefs.isWatched("MOVIE:${it.id}") }
         val mark = watchedIds.fold(watchedIds.size) { h, m -> h * 31 + m.id }
-        lastPool?.let { if (it.section === s && it.version == Prefs.arrangeVersion && it.watched == mark) return it.movies }
+        lastPool?.let { if (it.section === s && it.version == Prefs.arrangeVersion && it.watched == mark) return it }
         val version = Prefs.arrangeVersion
         val visible = Titles.oneEach(Arrange.visible(Kind.MOVIE, s) { it.categoryId })
         val watched = watchedIds.map { Titles.movieKey(it) }.toHashSet()
         val movies = if (watched.isEmpty()) visible else visible.filter { Titles.movieKey(it) !in watched }
-        lastPool = Pool(s, version, mark, movies)
-        return movies
+        return Pool(s, version, mark, movies).also { lastPool = it }
     }
 
     /** TMDB's rating when it's already known, otherwise the provider's. Never starts a lookup: this runs over the whole library. */
@@ -52,16 +55,16 @@ object Moods {
     suspend fun pick(mood: Mood, s: Section<Movie>, limit: Int = 40): List<Movie> {
         val popular = Tmdb.discover("movie", mood.id)
         return withContext(Dispatchers.Default) {
-            val all = pool(s)
+            val pool = pool(s)
+            val all = pool.movies
             ensureActive()
-            val fromTmdb = if (popular.isEmpty()) emptyList() else {
-                val find = Tmdb.libraryIndex(all, { it.name }, { it.tmdb }, { it.year })
-                popular.mapNotNull { find(it) }
-            }
+            val fromTmdb = if (popular.isEmpty()) emptyList() else popular.mapNotNull { pool.find(it) }
             ensureActive()
             val fromCategories = mood.categories?.let { r ->
                 val cats = s.categories.filter { r.containsMatchIn(it.name) }.map { it.id }.toSet()
-                all.filter { it.categoryId in cats }
+                // By title: the best copy may sit in another category ("4K MOVIES") than the one that says it's a comedy.
+                val titles = Arrange.visible(Kind.MOVIE, s) { it.categoryId }.filter { it.categoryId in cats }.map { Titles.movieKey(it) }.toHashSet()
+                all.filter { Titles.movieKey(it) in titles }
                     .map { it to ratingOf(it) }
                     .sortedWith(compareByDescending<Pair<Movie, Double>> { it.second }.thenByDescending { it.first.added })
                     .map { it.first }
@@ -81,11 +84,11 @@ object Moods {
             // Started in any copy counts as started.
             val started = Prefs.progressSnapshot().keys
             val skip = s.items.filter { "MOVIE:${it.id}" in started }.map { Titles.movieKey(it) }.toHashSet().apply { addAll(avoid) }
-            val all = pool(s).filter { Titles.movieKey(it) !in skip }
+            val pool = pool(s)
+            val all = pool.movies.filter { Titles.movieKey(it) !in skip }
             ensureActive()
             if (all.isEmpty()) return@withContext null
-            val find = Tmdb.libraryIndex(all, { it.name }, { it.tmdb }, { it.year })
-            val liked = top.mapNotNull { find(it) }.distinctBy { it.id }
+            val liked = top.mapNotNull { pool.find(it) }.distinctBy { it.id }.filter { Titles.movieKey(it) !in skip }
             if (liked.size >= 5) return@withContext liked.random()
             ensureActive()
             val rated = all.filter { ratingOf(it) >= 7.0 }

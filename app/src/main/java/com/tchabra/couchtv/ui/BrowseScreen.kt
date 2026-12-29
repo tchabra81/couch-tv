@@ -132,7 +132,10 @@ class BrowseScreen(host: MainActivity, private val kind: Kind) : Screen(host), C
             Tmdb.addListener(artArrived)
             artArrived()
         }
-        if (loaded && host.isCurrent(this) && !rebuildIfArranged()) refreshMyList()
+        if (loaded && host.isCurrent(this) && !rebuildIfArranged()) {
+            refreshMyList()
+            refreshMood()
+        }
     }
 
     override fun onPause() = Tmdb.removeListener(artArrived)
@@ -169,20 +172,9 @@ class BrowseScreen(host: MainActivity, private val kind: Kind) : Screen(host), C
         host.lifecycleScope.launch {
             val rails = buildRails() ?: return@launch
             categoryRails = rails
-            // The mood row follows hidden categories and watched movies too.
-            val id = mood
-            if (moodRail != null && id != null) {
-                val rail = Moods.ALL.firstOrNull { it.id == id }?.let { moodRailFor(it) }
-                if (mood == id) {
-                    moodRail = rail
-                    if (rail == null) {
-                        mood = null
-                        moodChips.forEach { (_, chip) -> chip.isSelected = false }
-                    }
-                }
-            }
             submit(keepFocus = true)
             loadSmart()
+            refreshMood()
         }
     }
 
@@ -258,7 +250,7 @@ class BrowseScreen(host: MainActivity, private val kind: Kind) : Screen(host), C
             val rail = moodRailFor(m)
             if (mood != id) return@launch
             // Only move the remote if it's still on the moods: they may have gone on to something else meanwhile.
-            val follow = host.isCurrent(this@BrowseScreen) && controls.hasFocus()
+            val follow = host.isCurrent(this@BrowseScreen) && moodsBox.hasFocus()
             moodRail = rail
             if (rail == null) {
                 mood = null
@@ -272,6 +264,25 @@ class BrowseScreen(host: MainActivity, private val kind: Kind) : Screen(host), C
             } else {
                 submit(keepFocus = true)
             }
+        }
+    }
+
+    /** The mood row follows hidden categories and finished movies too; the rows only change if it did. */
+    private fun refreshMood() {
+        val id = mood ?: return
+        if (moodRail == null) return // Still being picked.
+        val m = Moods.ALL.firstOrNull { it.id == id } ?: return
+        moodJob?.cancel()
+        moodJob = host.lifecycleScope.launch {
+            val rail = moodRailFor(m)
+            if (mood != id) return@launch
+            if (rail?.cards?.map { it.item.key } == moodRail?.cards?.map { it.item.key }) return@launch
+            moodRail = rail
+            if (rail == null) {
+                mood = null
+                moodChips.forEach { (_, chip) -> chip.isSelected = false }
+            }
+            submit(keepFocus = true)
         }
     }
 
