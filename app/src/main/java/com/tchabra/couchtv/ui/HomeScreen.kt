@@ -1,5 +1,9 @@
 package com.tchabra.couchtv.ui
 
+import com.tchabra.couchtv.data.Teams
+import com.tchabra.couchtv.data.Tidy
+import com.tchabra.couchtv.data.Titles
+import com.tchabra.couchtv.data.Tmdb
 import android.view.View
 import android.view.ViewGroup
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -75,10 +79,51 @@ class HomeScreen(host: MainActivity) : Screen(host), CardActions, GameAdapter.Li
     private var gamesJob: Job? = null
     private var gamesTick: Job? = null
 
+    // "My teams": followed teams with their live score, next and last game.
+    private val teamsRow: View = host.layoutInflater.inflate(R.layout.item_rail, railsBox, false).also {
+        it.tag = "teams"
+        it.findViewById<TextView>(R.id.rail_title).text = "My teams"
+    }
+    private val teamsList: RecyclerView = teamsRow.findViewById(R.id.rail_list)
+    private val teamAdapter = TeamCardAdapter()
+    private var teamsJob: Job? = null
+
+    // A one-time suggestion to hide categories you'll never browse.
+    private val tidyCard: View = host.layoutInflater.inflate(R.layout.view_tidy_card, railsBox, false).also { it.tag = "tidy" }
+    private var tidyCount = 0
+
     init {
         gamesList.layoutManager = LinearLayoutManager(host, LinearLayoutManager.HORIZONTAL, false)
         gamesList.itemAnimator = null
         gamesList.adapter = gameAdapter
+        teamsList.layoutManager = LinearLayoutManager(host, LinearLayoutManager.HORIZONTAL, false)
+        teamsList.itemAnimator = null
+        teamsList.adapter = teamAdapter
+        tidyCard.findViewById<View>(R.id.tidy_review).setOnClickListener { host.startActivity(android.content.Intent(host, TidyActivity::class.java)) }
+        tidyCard.findViewById<View>(R.id.tidy_later).setOnClickListener {
+            Tidy.dismiss()
+            tidyCount = 0
+            railSignature = null
+            refresh()
+            focusContent()
+        }
+        // Better pictures arrive after the first draw.
+        Tmdb.addListener {
+            val k = heroKey
+            if (host.isCurrent(this) && k != null && !k.startsWith("team:")) {
+                heroKey = null
+                renderHero(Prefs.continueWatching())
+            }
+        }
+        teamAdapter.onClick = { st ->
+            val g = st.live?.let { l -> Sports.cachedGames().firstOrNull { it.key == l.key } ?: l }
+            if (g != null && !g.isFinal) GameActions.watch(host, g, gameMatches, gameAdapter.games)
+            else host.startActivity(android.content.Intent(host, TeamsActivity::class.java))
+        }
+        teamAdapter.onFocus = { scrollToRow(teamsRow) }
+        val tidyFocus = View.OnFocusChangeListener { _, has -> if (has) scrollToRow(tidyCard) }
+        tidyCard.findViewById<View>(R.id.tidy_review).onFocusChangeListener = tidyFocus
+        tidyCard.findViewById<View>(R.id.tidy_later).onFocusChangeListener = tidyFocus
         scroll.setOnScrollChangeListener { _, _, y, _, _ ->
             if (host.isCurrent(this)) host.showTopbar(y < host.dp(40))
         }
@@ -118,8 +163,10 @@ class HomeScreen(host: MainActivity) : Screen(host), CardActions, GameAdapter.Li
             return
         }
         gamesTick = host.lifecycleScope.launch {
+            var n = 0
             while (isActive) {
                 loadGames()
+                if (n++ % 2 == 0) loadTeams()
                 delay(60_000)
             }
         }
@@ -148,6 +195,67 @@ class HomeScreen(host: MainActivity) : Screen(host), CardActions, GameAdapter.Li
         } ?: return
         gameMatches = GameActions.matchAll(games, live)
         showGames(games)
+        // A followed team playing now leads Home.
+        renderHero(Prefs.continueWatching())
+        teamAdapter.notifyItemRangeChanged(0, teamAdapter.itemCount)
+    }
+
+    private suspend fun loadTeams() {
+        if (Prefs.myTeams().isEmpty()) {
+            if (teamsRow.parent === railsBox) railsBox.removeView(teamsRow)
+            return
+        }
+        val teams = try {
+            Teams.followed()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return
+        }
+        val statuses = teams.map { t ->
+            try {
+                Teams.status(t)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Teams.Status(t, null, null, null)
+            }
+        }
+        teamAdapter.submit(statuses)
+        if (teamsRow.parent !== railsBox) {
+            (teamsRow.parent as? ViewGroup)?.removeView(teamsRow)
+            railsBox.addView(teamsRow, if (tidyCard.parent === railsBox) 1 else 0)
+            state.hide()
+        }
+    }
+
+    /** The followed team's game that's on now, if any. */
+    private fun teamGame(): Game? {
+        val mine = Prefs.myTeams().map { it.first }.toSet()
+        if (mine.isEmpty()) return null
+        return Sports.order(gameAdapter.games.filter { it.isLive && it.hasTeam(mine) }).firstOrNull()
+    }
+
+    private fun teamHero(g: Game) {
+        val mine = Prefs.myTeams().map { it.first }.toSet()
+        val fan = if (g.teamKey(g.home) in mine && g.teamKey(g.away) !in mine) g.home else g.away
+        val chans = gameMatches[g.key].orEmpty()
+        val best = chans.firstOrNull()?.channel
+        heroProgress.isVisible = false
+        heroProgressText.isVisible = false
+        val changed = heroKey != "team:${g.key}"
+        setHero(
+            "team:${g.key}", "★ YOUR TEAM · ${fan.short.uppercase()} · LIVE",
+            "${g.away.short} ${g.away.score} – ${g.home.score} ${g.home.short}",
+            listOfNotNull(g.detail.ifBlank { null }, g.league.short, best?.let { "${it.name}${if (it.num > 0) " (Ch ${it.num})" else ""}" } ?: g.networks.joinToString(", ").ifBlank { null }).joinToString("  ·  "),
+            null, null,
+            if (best != null) "Watch on ${best.name}" else "Find a channel",
+            if (chans.size > 1) "Other channels (${chans.size - 1})" else "More"
+        )
+        heroKey = "team:${g.key}"
+        if (changed) heroImage.setImageDrawable(null)
+        primary.setOnClickListener { GameActions.watch(host, g, gameMatches, gameAdapter.games) }
+        secondary.setOnClickListener { GameActions.menu(host, g, gameMatches) { gameAdapter.refreshInPlace() } }
     }
 
     private fun showGames(games: List<Game>) {
@@ -207,6 +315,16 @@ class HomeScreen(host: MainActivity) : Screen(host), CardActions, GameAdapter.Li
             libraryLoaded = m != null || s != null
             libraryFailed = !libraryLoaded
             refresh()
+            // How much "Tidy your library" would hide, for the one-time suggestion.
+            if (!Tidy.done()) {
+                val live = quietly { Library.live(host) }
+                tidyCount = withContext(Dispatchers.Default) { Tidy.find(live, m, s).filter { it.onByDefault }.sumOf { it.size } }
+                if (tidyCount >= 5) {
+                    tidyCard.findViewById<TextView>(R.id.tidy_text).text = "Hide $tidyCount categories and duplicate channels you'll likely never browse, on every device. You can undo it in Settings."
+                    railSignature = null
+                    refresh()
+                }
+            }
         }
     }
 
@@ -242,7 +360,9 @@ class HomeScreen(host: MainActivity) : Screen(host), CardActions, GameAdapter.Li
 
     private fun renderHero(cont: List<Prefs.Resume>) {
         val resume = cont.firstOrNull { it.item.kind == Kind.MOVIE || it.item.kind == Kind.EPISODE }
+        val game = teamGame()
         when {
+            game != null -> teamHero(game)
             resume != null -> resumeHero(resume)
             latestMovies?.firstOrNull { it.icon != null } != null ->
                 movieHero(latestMovies!!.first { it.icon != null })
@@ -282,21 +402,39 @@ class HomeScreen(host: MainActivity) : Screen(host), CardActions, GameAdapter.Li
         return changed
     }
 
+    /** "Continue from the computer · 2h ago" when it was last watched on another device. */
+    private fun resumeEyebrow(r: Prefs.Resume): String {
+        val elsewhere = r.dev?.takeIf { it != Prefs.DEVICE }
+        if (elsewhere != null) {
+            val mins = ((System.currentTimeMillis() - r.t) / 60_000).coerceAtLeast(0)
+            val ago = when {
+                mins < 2 -> "just now"
+                mins < 60 -> "$mins min ago"
+                mins < 60 * 24 -> "${mins / 60}h ago"
+                else -> "${mins / 1440}d ago"
+            }
+            return "CONTINUE FROM THE ${if (elsewhere == "PC") "COMPUTER" else elsewhere.uppercase()} · ${ago.uppercase()}"
+        }
+        return if (r.next) "UP NEXT" else "CONTINUE WATCHING"
+    }
+
     private fun resumeHero(r: Prefs.Resume) {
         val item = r.item
         val left = minutesLeft(r.posMs, r.durMs)
         val pct = if (r.durMs > 0) (r.posMs * 100 / r.durMs).toInt() else 0
-        heroProgress.isVisible = true
+        heroProgress.isVisible = !r.next
         heroProgress.progress = pct
         heroProgressText.text = left
-        heroProgressText.isVisible = true
+        heroProgressText.isVisible = !r.next
         if (item.kind == Kind.EPISODE) {
             val showId = item.parentId
             val showName = item.subtitle ?: item.title
             val label = item.label?.let { " · $it" } ?: ""
+            val showArt = showId?.let { Tmdb.artFor(SavedItem(Kind.SERIES, it, showName, null)) }
             val changed = setHero(
-                item.key, "CONTINUE WATCHING$label", showName, item.title, null,
-                Details.cachedSeries(showId ?: "")?.backdrop ?: item.image, "Resume", "More info"
+                item.key, resumeEyebrow(r) + label, showName, item.title, showArt?.overview,
+                Tmdb.img(showArt?.backdrop, "w1280") ?: Details.cachedSeries(showId ?: "")?.backdrop ?: item.image,
+                if (r.next) "Play ${item.label ?: "next episode"}" else "Resume", "More info"
             )
             primary.setOnClickListener { Playback.resume(host, item) }
             secondary.setOnClickListener {
@@ -312,13 +450,15 @@ class HomeScreen(host: MainActivity) : Screen(host), CardActions, GameAdapter.Li
                     val seasons = d.seasons.size.takeIf { it > 0 }?.let { if (it == 1) "1 Season" else "$it Seasons" }
                     meta.text = listOfNotNull(d.year, d.genre, seasons).joinToString("  ·  ").ifBlank { item.title }
                     desc.text = d.plot.orEmpty()
-                    d.backdrop?.let { heroImage.load(it) { crossfade(true) } }
+                    if (showArt?.backdrop == null) d.backdrop?.let { heroImage.load(it) { crossfade(true) } }
+                    if (showArt?.overview != null) desc.text = showArt.overview
                 }
             }
         } else {
+            val art = Tmdb.artFor(item)
             val changed = setHero(
-                item.key, "CONTINUE WATCHING", item.title, "Movie", null,
-                Details.cachedMovie(item.id)?.backdrop, "Resume", "More info"
+                item.key, resumeEyebrow(r), Titles.title(item.title), "Movie", art?.overview,
+                Tmdb.img(art?.backdrop, "w1280") ?: Details.cachedMovie(item.id)?.backdrop, "Resume", "More info"
             )
             primary.setOnClickListener { Playback.resume(host, item) }
             secondary.setOnClickListener { MovieActivity.open(host, item) }
@@ -330,9 +470,10 @@ class HomeScreen(host: MainActivity) : Screen(host), CardActions, GameAdapter.Li
         val item = SavedItem.of(m)
         heroProgress.isVisible = false
         heroProgressText.isVisible = false
+        val art = Tmdb.artFor(item)
         val changed = setHero(
-            item.key, "NEW TO WATCH", m.name, m.rating?.let { "★ $it" } ?: "Movie", null,
-            Details.cachedMovie(item.id)?.backdrop, "Play", "More info"
+            item.key, "NEW TO WATCH", Titles.title(m.name), (art?.rating?.toString() ?: m.rating)?.let { "★ $it" } ?: "Movie", art?.overview,
+            Tmdb.img(art?.backdrop, "w1280") ?: Details.cachedMovie(item.id)?.backdrop, "Play", "More info"
         )
         primary.setOnClickListener { Playback.resume(host, item) }
         secondary.setOnClickListener { MovieActivity.open(host, item) }
@@ -349,10 +490,11 @@ class HomeScreen(host: MainActivity) : Screen(host), CardActions, GameAdapter.Li
                 item.image?.let { heroImage.load(it) { crossfade(true) } }
                 return@launch
             }
-            meta.text = listOfNotNull(d.year, d.genre, MovieActivity.shortDuration(d.duration), d.rating?.let { "★ $it" })
+            val art = Tmdb.artFor(item)
+            meta.text = listOfNotNull(d.year, d.genre, MovieActivity.shortDuration(d.duration), (art?.rating?.toString() ?: d.rating)?.let { "★ $it" })
                 .joinToString("  ·  ").ifBlank { "Movie" }
-            desc.text = d.plot.orEmpty()
-            (d.backdrop ?: d.image ?: item.image)?.let { heroImage.load(it) { crossfade(true) } }
+            desc.text = art?.overview ?: d.plot.orEmpty()
+            if (art?.backdrop == null) (d.backdrop ?: d.image ?: item.image)?.let { heroImage.load(it) { crossfade(true) } }
         }
     }
 
@@ -391,30 +533,34 @@ class HomeScreen(host: MainActivity) : Screen(host), CardActions, GameAdapter.Li
         }
         val mine = Prefs.favorites().filter { it.kind == Kind.MOVIE || it.kind == Kind.SERIES }
         if (mine.isNotEmpty()) {
-            out += Rail("my_list", "My List", mine.map { Card(it, CardStyle.POSTER) })
+            out += Rail("my_list", "My List", mine.map { poster(it) })
         }
         latestMovies?.takeIf { it.isNotEmpty() }?.let { list ->
-            out += Rail("new_movies", "Recently added movies", list.map { Card(SavedItem.of(it), CardStyle.POSTER) })
+            out += Rail("new_movies", "Recently added movies", list.map { poster(SavedItem.of(it)) })
         }
         latestShows?.takeIf { it.isNotEmpty() }?.let { list ->
-            out += Rail("new_shows", "Recently added shows", list.map { Card(SavedItem.of(it), CardStyle.POSTER) })
+            out += Rail("new_shows", "Recently added shows", list.map { poster(SavedItem.of(it)) })
         }
         return out
     }
+
+    private fun poster(item: SavedItem) = Card(item, CardStyle.POSTER, title = Titles.title(item.title), badge = Titles.badge(item.title))
 
     private fun resumeCard(r: Prefs.Resume): Card {
         val item = r.item
         val pct = if (r.durMs > 0) (r.posMs * 100 / r.durMs).toInt() else 0
         val left = minutesLeft(r.posMs, r.durMs)
+        val where = r.dev?.takeIf { it != Prefs.DEVICE }?.let { if (it == "PC") "on computer" else "on $it" }
         return if (item.kind == Kind.EPISODE) {
             Card(
                 item, CardStyle.WIDE,
                 title = item.subtitle ?: item.title,
-                sub = listOfNotNull(item.label, left).joinToString(" · "),
-                progress = pct
+                sub = if (r.next) listOfNotNull(item.label, item.title).joinToString(" · ") else listOfNotNull(item.label, left, where).joinToString(" · "),
+                progress = if (r.next) -1 else pct,
+                chip = if (r.next) "NEXT" else null
             )
         } else {
-            Card(item, CardStyle.WIDE, sub = left, progress = pct)
+            Card(item, CardStyle.WIDE, title = Titles.title(item.title), sub = listOfNotNull(left, where).joinToString(" · "), progress = pct)
         }
     }
 
@@ -446,6 +592,8 @@ class HomeScreen(host: MainActivity) : Screen(host), CardActions, GameAdapter.Li
 
         rails = list
         railsBox.removeAllViews()
+        if (tidyCount >= 5 && !Tidy.done()) railsBox.addView(tidyCard)
+        if (teamAdapter.itemCount > 0 && Prefs.myTeams().isNotEmpty()) railsBox.addView(teamsRow)
         if (gameAdapter.itemCount > 0) railsBox.addView(gamesRow)
         list.forEach { inflateRail(railsBox, it, this, host.lifecycleScope) }
 
@@ -530,5 +678,72 @@ class HomeScreen(host: MainActivity) : Screen(host), CardActions, GameAdapter.Li
         val added = Prefs.toggleFavorite(item)
         host.toast(if (added) "Added to My List" else "Removed from My List")
         refresh()
+    }
+}
+
+/** Cards for followed teams: the live score when they're playing, else the next and last game. */
+class TeamCardAdapter : RecyclerView.Adapter<TeamCardAdapter.Holder>() {
+    var items: List<Teams.Status> = emptyList()
+        private set
+    var onClick: ((Teams.Status) -> Unit)? = null
+    var onFocus: (() -> Unit)? = null
+
+    fun submit(list: List<Teams.Status>) {
+        items = list
+        notifyDataSetChanged()
+    }
+
+    class Holder(v: View) : RecyclerView.ViewHolder(v) {
+        val abbr: TextView = v.findViewById(R.id.t_abbr)
+        val logo: ImageView = v.findViewById(R.id.t_logo)
+        val name: TextView = v.findViewById(R.id.t_name)
+        val league: TextView = v.findViewById(R.id.t_league)
+        val live: View = v.findViewById(R.id.t_live)
+        val line: TextView = v.findViewById(R.id.t_line)
+        val foot: TextView = v.findViewById(R.id.t_foot)
+    }
+
+    override fun getItemCount() = items.size
+
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
+        val h = Holder(android.view.LayoutInflater.from(parent.context).inflate(R.layout.item_team_card, parent, false))
+        h.itemView.setOnClickListener { items.getOrNull(h.bindingAdapterPosition)?.let { onClick?.invoke(it) } }
+        h.itemView.setOnFocusChangeListener { _, has -> if (has) onFocus?.invoke() }
+        return h
+    }
+
+    override fun onBindViewHolder(h: Holder, position: Int) {
+        val s = items[position]
+        val t = s.team
+        h.name.text = t.short
+        h.league.text = t.league.short
+        h.abbr.text = t.abbr.ifBlank { initials(t.short) }
+        h.logo.setImageDrawable(null)
+        t.logo?.let { h.logo.load(it) }
+        // A fresher score from today's games, when there is one.
+        val g = Sports.cachedGames().firstOrNull { it.key == s.live?.key } ?: s.live
+        if (g != null) {
+            val me = if (g.teamKey(g.home) == t.key) g.home else g.away
+            val them = if (me === g.home) g.away else g.home
+            val vs = if (me === g.home) "vs" else "at"
+            h.live.isVisible = g.isLive
+            h.line.text = if (g.isLive) "${me.score}–${them.score} $vs ${them.abbr.ifBlank { them.short }} · ${g.detail}" else "${Teams.whenText(g.start)} $vs ${them.short}"
+            h.foot.text = g.networks.take(2).joinToString(", ")
+        } else {
+            h.live.isVisible = false
+            val next = s.next
+            val last = s.last
+            h.line.text = when {
+                next != null -> "Next: ${Teams.whenText(next.start)} ${if (next.home) "vs" else "at"} ${next.opponent}"
+                last != null -> "Last: ${last.result.orEmpty()} ${if (last.home) "vs" else "at"} ${last.opponent}"
+                else -> "No games scheduled"
+            }
+            h.foot.text = when {
+                next != null && last != null -> "Last: ${last.result.orEmpty()} ${if (last.home) "vs" else "at"} ${last.opponent}"
+                next != null -> next.networks.take(2).joinToString(", ")
+                else -> ""
+            }
+        }
+        h.itemView.contentDescription = "${t.name}. ${h.line.text}"
     }
 }

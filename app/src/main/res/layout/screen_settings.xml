@@ -102,6 +102,19 @@
                     android:layout_marginTop="10dp" />
 
                 <TextView
+                    android:id="@+id/set_tidy"
+                    style="@style/Btn"
+                    android:layout_marginTop="10dp"
+                    android:text="Tidy your library" />
+
+                <TextView
+                    android:id="@+id/set_untidy"
+                    style="@style/Btn"
+                    android:layout_marginTop="10dp"
+                    android:text="Undo Tidy"
+                    android:visibility="gone" />
+
+                <TextView
                     style="@style/Eyebrow"
                     android:layout_marginTop="22dp"
                     android:text="Sports" />
@@ -163,6 +176,11 @@
                     style="@style/Eyebrow"
                     android:layout_marginTop="22dp"
                     android:text="Data" />
+
+                <TextView
+                    android:id="@+id/set_tmdb"
+                    style="@style/Btn"
+                    android:layout_marginTop="10dp" />
 
                 <TextView
                     android:id="@+id/set_refresh"

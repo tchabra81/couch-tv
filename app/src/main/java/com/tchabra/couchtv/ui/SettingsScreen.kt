@@ -3,6 +3,7 @@ package com.tchabra.couchtv.ui
 import android.view.View
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
+import androidx.core.view.isVisible
 import androidx.lifecycle.lifecycleScope
 import com.tchabra.couchtv.BuildConfig
 import com.tchabra.couchtv.R
@@ -64,7 +65,34 @@ class SettingsScreen(host: MainActivity) : Screen(host) {
         hiddenButton.setOnClickListener { manageHidden() }
         cityButton.setOnClickListener { askCity() }
         root.findViewById<View>(R.id.set_leagues).setOnClickListener { chooseLeagues() }
-        teamsButton.setOnClickListener { manageTeams() }
+        teamsButton.setOnClickListener { host.startActivity(android.content.Intent(host, TeamsActivity::class.java)) }
+        root.findViewById<View>(R.id.set_tidy).setOnClickListener { host.startActivity(android.content.Intent(host, TidyActivity::class.java)) }
+        root.findViewById<View>(R.id.set_untidy).setOnClickListener {
+            AlertDialog.Builder(host)
+                .setTitle("Put back everything Tidy hid?")
+                .setMessage("Categories and channels you hid yourself stay hidden.")
+                .setPositiveButton("Put them back") { _, _ ->
+                    host.toast("Put back ${com.tchabra.couchtv.data.Tidy.undo()}")
+                    renderButtons()
+                    host.reloadAll()
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
+        }
+        root.findViewById<TextView>(R.id.set_tmdb).setOnClickListener {
+            host.lifecycleScope.launch {
+                val ok = com.tchabra.couchtv.data.Tmdb.check(true)
+                renderButtons()
+                AlertDialog.Builder(host)
+                    .setTitle(if (ok) "Better posters and details are on" else "Not set up yet")
+                    .setMessage(
+                        if (ok) "Pictures, descriptions, cast, ratings, trailers and the Popular and Top rated rows come from TMDB.\n\nThis product uses the TMDB API but is not endorsed or certified by TMDB."
+                        else "Add a free TMDB key to your Cloudflare sync service as a secret named TMDB_KEY, then check again."
+                    )
+                    .setPositiveButton("OK", null)
+                    .show()
+            }
+        }
         syncButton.setOnClickListener { manageSync() }
         refreshButton.setOnClickListener {
             Xtream.clearCache(host)
@@ -112,7 +140,9 @@ class SettingsScreen(host: MainActivity) : Screen(host) {
         hiddenButton.text = if (hiddenCount == 0) "Hidden channels: none" else "Hidden channels: $hiddenCount"
         cityButton.text = "Local channels for games: ${Prefs.localCity.ifBlank { "any city" }}"
         val teams = Prefs.myTeams().size
-        teamsButton.text = if (teams == 0) "My teams: none yet" else "My teams: $teams"
+        teamsButton.text = if (teams == 0) "Follow teams" else "My teams: $teams"
+        root.findViewById<View>(R.id.set_untidy).isVisible = com.tchabra.couchtv.data.Tidy.hasUndo()
+        root.findViewById<TextView>(R.id.set_tmdb).text = if (com.tchabra.couchtv.data.Tmdb.enabled) "Posters and details (TMDB): on" else "Posters and details (TMDB): not set up"
         syncButton.text = Sync.code?.let { "Sync: on · code ${Sync.format(it)}" } ?: "Sync with iPhone and computer: off"
         previewButton.text = when (Prefs.previewMode) {
             "muted" -> "Live TV preview: on, muted"
