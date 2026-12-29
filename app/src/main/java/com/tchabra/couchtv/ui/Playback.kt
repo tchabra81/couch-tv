@@ -107,7 +107,10 @@ object Playback {
                         return@launch
                     }
                     val showName = item.subtitle ?: d.name
-                    val list = season.map { episodeItem(it, showId, showName, d.cover ?: item.image) }
+                    // This season from here on, then the later ones, so the next episode always follows.
+                    val seasonNo = season.firstOrNull()?.season ?: 0
+                    val later = d.seasons.filter { it > seasonNo }.flatMap { d.episodes[it].orEmpty() }
+                    val list = (season + later).map { episodeItem(it, showId, showName, d.cover ?: item.image) }
                     playEpisodes(activity, list, season.indexOfFirst { it.id == item.id })
                 }
             }

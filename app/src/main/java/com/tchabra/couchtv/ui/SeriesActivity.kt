@@ -1,5 +1,8 @@
 package com.tchabra.couchtv.ui
 
+import com.tchabra.couchtv.data.Titles
+import com.tchabra.couchtv.data.Tmdb
+import kotlinx.coroutines.delay
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -98,7 +101,10 @@ class SeriesActivity : AppCompatActivity(), CardActions {
         episodeList.adapter = episodeAdapter
         episodeList.itemAnimator = null
 
-        findViewById<TextView>(R.id.series_title).text = item.title
+        findViewById<TextView>(R.id.series_title).text = Titles.title(item.title)
+        findViewById<TextView>(R.id.series_trailer).setOnClickListener {
+            (providerTrailer ?: tmdbTrailer)?.let { TrailerActivity.open(this, it, item.title) }
+        }
         findViewById<TextView>(R.id.series_meta).text = ""
         findViewById<TextView>(R.id.series_plot).text = ""
         item.image?.let { findViewById<ImageView>(R.id.series_backdrop).load(it) { crossfade(true) } }
@@ -136,8 +142,11 @@ class SeriesActivity : AppCompatActivity(), CardActions {
                 details = d
                 state.hide()
                 body.isVisible = true
-                if (d.name.isNotBlank()) findViewById<TextView>(R.id.series_title).text = d.name
-                (d.backdrop ?: d.cover)?.let { findViewById<ImageView>(R.id.series_backdrop).load(it) { crossfade(true) } }
+                if (d.name.isNotBlank()) findViewById<TextView>(R.id.series_title).text = Titles.title(d.name)
+                if (tmdbBackdrop == null) (d.backdrop ?: d.cover)?.let { findViewById<ImageView>(R.id.series_backdrop).load(it) { crossfade(true) } }
+                providerTrailer = Tmdb.youtubeId(d.trailer)
+                findViewById<View>(R.id.series_trailer).isVisible = (providerTrailer ?: tmdbTrailer) != null
+                loadTmdb(d.tmdb)
                 val count = d.seasons.size
                 val seasonText = when {
                     count == 0 -> null
@@ -146,7 +155,7 @@ class SeriesActivity : AppCompatActivity(), CardActions {
                 }
                 findViewById<TextView>(R.id.series_meta).text =
                     listOfNotNull(d.year, d.genre, seasonText, d.rating?.let { "★ $it" }).joinToString("  ·  ")
-                findViewById<TextView>(R.id.series_plot).text = d.plot.orEmpty()
+                findViewById<TextView>(R.id.series_plot).text = tmdbPlot ?: d.plot.orEmpty()
                 seasons = d.seasons
                 if (seasons.isEmpty()) {
                     playButton.isVisible = false
@@ -239,14 +248,64 @@ class SeriesActivity : AppCompatActivity(), CardActions {
         playButton.text = "${if (inProgress) "Resume" else "Play"} ${Playback.episodeLabel(e)}"
     }
 
+    /** This season from the chosen episode on, then the later seasons, so the next one always follows. */
+    private fun queueFrom(season: Int): List<SavedItem> = seasons.filter { it >= season }.flatMap { seasonItems(it) }
+
     private fun playNext() {
         val target = resumeTarget() ?: return
         val season = target.first.season
-        Playback.playEpisodes(this, seasonItems(season), target.second)
+        Playback.playEpisodes(this, queueFrom(season), target.second)
     }
 
     override fun onCardClick(card: Card, rail: Rail?, index: Int) {
-        Playback.playEpisodes(this, seasonItems(seasons[selectedSeason]), index)
+        Playback.playEpisodes(this, queueFrom(seasons[selectedSeason]), index)
+    }
+
+    // ---- TMDB: pictures, description, rating, trailer ----
+
+    private var providerTrailer: String? = null
+    private var tmdbTrailer: String? = null
+    private var tmdbBackdrop: String? = null
+    private var tmdbPlot: String? = null
+    private var tmdbStarted = false
+
+    private fun loadTmdb(providerId: String?) {
+        if (tmdbStarted) return
+        tmdbStarted = true
+        lifecycleScope.launch {
+            if (!(Tmdb.enabled || Tmdb.check(false))) return@launch
+            val lookup = Tmdb.lookupOf(item.copy(tmdb = item.tmdb ?: providerId)) ?: return@launch
+            var brief = Tmdb.artFor(lookup)
+            var waited = 0
+            while (brief == null && waited < 8) {
+                delay(400)
+                brief = Tmdb.artFor(lookup)
+                waited++
+            }
+            if (brief == null) return@launch
+            tmdbBackdrop = Tmdb.img(brief.backdrop, "w1280")
+            tmdbBackdrop?.let { findViewById<ImageView>(R.id.series_backdrop).load(it) { crossfade(true) } }
+            brief.overview?.let { tmdbPlot = it; if (seasons.isNotEmpty()) findViewById<TextView>(R.id.series_plot).text = it }
+            val d = Tmdb.details("tv", brief.id) ?: return@launch
+            tmdbTrailer = d.trailer
+            findViewById<View>(R.id.series_trailer).isVisible = (providerTrailer ?: tmdbTrailer) != null
+            val count = details?.seasons?.size ?: 0
+            findViewById<TextView>(R.id.series_meta).text = listOfNotNull(
+                if (d.brief.year > 0) d.brief.year.toString() else details?.year, d.cert,
+                d.genres.take(2).joinToString(", ").ifBlank { null },
+                if (count == 1) "1 Season" else if (count > 1) "$count Seasons" else null,
+                d.brief.rating?.let { "★ $it" }
+            ).joinToString("  ·  ")
+        }
+    }
+
+    override fun onKeyUp(keyCode: Int, event: android.view.KeyEvent): Boolean {
+        // ☰ away from the episodes: "Wrong match?" for the pictures and details.
+        if (keyCode == android.view.KeyEvent.KEYCODE_MENU && Tmdb.enabled && !episodeList.hasFocus()) {
+            TmdbMatch.choose(this, Tmdb.lookupOf(item) ?: return true) { recreate() }
+            return true
+        }
+        return super.onKeyUp(keyCode, event)
     }
 
     override fun onCardMenu(card: Card, rail: Rail?, index: Int) {

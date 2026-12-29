@@ -147,6 +147,8 @@ async function tmdb(env, path, params = {}) {
   else url.searchParams.set("api_key", key)
   const res = await fetch(url.toString(), { headers })
   if (res.status === 401) throw new Error("key")
+  // Busy or down: an error, so the apps ask again later instead of keeping "no match".
+  if (res.status === 429 || res.status >= 500) throw new Error("busy")
   if (!res.ok) return null
   return res.json()
 }
@@ -170,18 +172,22 @@ function brief(x, kind) {
 
 const norm = (s) => String(s || "").toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/&/g, "and").replace(/[^a-z0-9]+/g, "")
 
-// Finds the best TMDB entry for a title from the provider's list.
+// Finds the best TMDB entry for a title from the provider's list. At most two TMDB requests a title,
+// so a batch of 20 stays within the free plan's 50 subrequests.
 async function matchOne(env, kind, it) {
+  let tried = false
   if (it.id && /^\d+$/.test(String(it.id))) {
     const x = await tmdb(env, `/${kind}/${it.id}`)
     if (x) return brief(x, kind)
+    tried = true
   }
   const q = String(it.q || "").slice(0, 120).trim()
   if (!q) return null
   const y = Number(it.y) || undefined
   const yearKey = kind === "tv" ? "first_air_date_year" : "year"
-  let res = await tmdb(env, `/search/${kind}`, { query: q, [yearKey]: y, include_adult: "false" })
-  if (y && (!res || !res.results || !res.results.length)) res = await tmdb(env, `/search/${kind}`, { query: q, include_adult: "false" })
+  // After a wrong provider id, one search without the year filter (the year still counts in the score).
+  let res = await tmdb(env, `/search/${kind}`, { query: q, [yearKey]: tried ? undefined : y, include_adult: "false" })
+  if (y && !tried && (!res || !res.results || !res.results.length)) res = await tmdb(env, `/search/${kind}`, { query: q, include_adult: "false" })
   const list = (res && res.results) || []
   if (!list.length) return null
   const want = norm(q)
@@ -236,15 +242,27 @@ const LISTS = {
   popular: (kind) => [`/${kind}/popular`, 5],
 }
 
+// Pages of a list. A wrong key, or every page failing, is an error rather than an empty list the apps would keep.
+async function pagesOf(env, path, count) {
+  let failed = false
+  const all = await Promise.all(Array.from({ length: count }, (_, i) => tmdb(env, path, { page: i + 1 }).catch((e) => {
+    if (e && e.message === "key") throw e
+    failed = true
+    return null
+  })))
+  if (failed && all.every((r) => !r)) throw new Error("busy")
+  return all
+}
+
 async function list(env, kind, name) {
   const [path, pages] = LISTS[name](kind)
-  const all = await Promise.all(Array.from({ length: pages }, (_, i) => tmdb(env, path, { page: i + 1 }).catch(() => null)))
+  const all = await pagesOf(env, path, pages)
   const seen = new Set()
   return all.flatMap((r) => (r && r.results) || []).filter((x) => !seen.has(x.id) && seen.add(x.id)).map((x) => brief(x, kind)).map(({ o, ...rest }) => rest)
 }
 
 async function similar(env, kind, id) {
-  const all = await Promise.all([1, 2].map((page) => tmdb(env, `/${kind}/${id}/recommendations`, { page }).catch(() => null)))
+  const all = await pagesOf(env, `/${kind}/${id}/recommendations`, 2)
   return all.flatMap((r) => (r && r.results) || []).map((x) => brief(x, kind)).map(({ o, ...rest }) => rest)
 }
 
@@ -282,7 +300,8 @@ async function serveMedia(req, env, url) {
         const res = await tmdb(env, `/search/${kind}`, { query: String(items[0].q).slice(0, 120), include_adult: "false" })
         return json({ options: ((res && res.results) || []).slice(0, 8).map((x) => brief(x, kind)) })
       }
-      const results = await Promise.all(items.map((it) => matchOne(env, kind, it || {}).catch((e) => (e.message === "key" ? Promise.reject(e) : null))))
+      // Any failure fails the batch (502), so the apps try these titles again later instead of keeping "no match".
+      const results = await Promise.all(items.map((it) => matchOne(env, kind, it || {})))
       return json({ results })
     }
     const id = url.searchParams.get("id") || ""

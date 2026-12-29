@@ -1,5 +1,12 @@
 package com.tchabra.couchtv.ui
 
+import android.widget.LinearLayout
+import com.tchabra.couchtv.data.Arrange
+import com.tchabra.couchtv.data.Kind
+import com.tchabra.couchtv.data.Titles
+import com.tchabra.couchtv.data.Tmdb
+import com.tchabra.couchtv.util.dp
+import kotlinx.coroutines.delay
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -56,7 +63,13 @@ class MovieActivity : AppCompatActivity(), CardActions {
     private lateinit var progressRow: View
     private lateinit var progress: ProgressBar
     private lateinit var progressText: TextView
+    private lateinit var trailerButton: TextView
     private val moreAdapter = CardAdapter(this, null)
+    /** The copy picked in Versions; the page's own item stays the one that was opened. */
+    private var base: SavedItem? = null
+    private var providerTrailer: String? = null
+    private var tmdbTrailer: String? = null
+    private var tmdbOn = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -67,7 +80,10 @@ class MovieActivity : AppCompatActivity(), CardActions {
             return
         }
         item = parsed
+        base = parsed
         setContentView(R.layout.activity_movie)
+        trailerButton = findViewById(R.id.movie_trailer)
+        trailerButton.setOnClickListener { (providerTrailer ?: tmdbTrailer)?.let { TrailerActivity.open(this, it, Titles.title(item.title)) } }
         playButton = findViewById(R.id.movie_play)
         restartButton = findViewById(R.id.movie_restart)
         listButton = findViewById(R.id.movie_list)
@@ -75,7 +91,7 @@ class MovieActivity : AppCompatActivity(), CardActions {
         progress = findViewById(R.id.movie_progress)
         progressText = findViewById(R.id.movie_progress_text)
 
-        findViewById<TextView>(R.id.movie_title).text = item.title
+        findViewById<TextView>(R.id.movie_title).text = Titles.title(item.title)
         findViewById<TextView>(R.id.movie_meta).text = ""
         findViewById<TextView>(R.id.movie_plot).text = ""
         findViewById<TextView>(R.id.movie_people).isVisible = false
@@ -88,7 +104,7 @@ class MovieActivity : AppCompatActivity(), CardActions {
         playButton.setOnClickListener { play(fromStart = false) }
         restartButton.setOnClickListener { play(fromStart = true) }
         listButton.setOnClickListener {
-            val added = Prefs.toggleFavorite(item)
+            val added = Prefs.toggleFavorite(base ?: item)
             toast(if (added) "Added to My List" else "Removed from My List")
             renderListButton()
         }
@@ -96,7 +112,121 @@ class MovieActivity : AppCompatActivity(), CardActions {
         renderProgress()
         playButton.requestFocus()
         loadDetails()
-        loadMoreLikeThis()
+        loadVersions()
+        loadTmdb()
+    }
+
+    override fun onKeyUp(keyCode: Int, event: android.view.KeyEvent): Boolean {
+        // ☰: "Wrong match?" for the pictures and details.
+        if (keyCode == android.view.KeyEvent.KEYCODE_MENU && Tmdb.enabled && currentFocus?.parent !== findViewById(R.id.movie_more_list)) {
+            TmdbMatch.choose(this, Tmdb.lookupOf(base ?: item) ?: return true) { recreate() }
+            return true
+        }
+        return super.onKeyUp(keyCode, event)
+    }
+
+    private fun renderTrailer() {
+        trailerButton.isVisible = (providerTrailer ?: tmdbTrailer) != null
+    }
+
+    /** Copies of this movie the provider lists (4K, other languages): one card, with a choice here. */
+    private fun loadVersions() {
+        lifecycleScope.launch {
+            val section = try {
+                Library.movies(this@MovieActivity)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                return@launch
+            }
+            val copies = withContext(Dispatchers.Default) {
+                section.items.firstOrNull { it.id.toString() == item.id }?.let { Titles.copiesOf(section.items, it) }.orEmpty()
+            }
+            if (copies.size < 2) return@launch
+            val box = findViewById<LinearLayout>(R.id.movie_versions)
+            box.removeAllViews()
+            box.addView(TextView(this@MovieActivity).apply {
+                text = "VERSIONS"
+                textSize = 10f
+                letterSpacing = 0.1f
+                typeface = Fonts.bold(this@MovieActivity)
+                setTextColor(getColor(R.color.text_dim))
+                setPadding(0, 0, dp(12), 0)
+            })
+            val pills = ArrayList<TextView>()
+            copies.forEach { m ->
+                val pill = layoutInflater.inflate(R.layout.item_pill, box, false) as TextView
+                pill.text = Titles.versionLabel(m)
+                pill.isSelected = m.id.toString() == item.id
+                pill.setOnClickListener {
+                    item = SavedItem.of(m)
+                    pills.forEach { it.isSelected = it === pill }
+                    renderProgress()
+                    toast("Plays ${Titles.versionLabel(m)}")
+                }
+                pills += pill
+                box.addView(pill)
+            }
+            box.isVisible = true
+        }
+    }
+
+    /** Pictures, title art, tagline, cast, trailer and "More like this" from TMDB, when it's set up. */
+    private fun loadTmdb() {
+        lifecycleScope.launch {
+            tmdbOn = Tmdb.enabled || Tmdb.check(false)
+            val lookup = Tmdb.lookupOf(base ?: item)
+            var brief = Tmdb.artFor(lookup)
+            // A first lookup is batched; wait a moment for it.
+            var waited = 0
+            while (tmdbOn && brief == null && waited < 8) {
+                delay(400)
+                brief = Tmdb.artFor(lookup)
+                waited++
+            }
+            val credit = findViewById<TextView>(R.id.movie_credit)
+            if (tmdbOn) {
+                credit.text = if (brief != null) "Info and pictures from TMDB  ·  ☰ Wrong match?" else "Not found on TMDB  ·  ☰ Find it"
+                credit.isVisible = true
+            }
+            if (brief == null) {
+                loadMoreLikeThis(null)
+                return@launch
+            }
+            Tmdb.img(brief.backdrop, "w1280")?.let { findViewById<ImageView>(R.id.movie_backdrop).load(it) { crossfade(true) } }
+            brief.overview?.let { findViewById<TextView>(R.id.movie_plot).text = it }
+            val d = Tmdb.details("movie", brief.id)
+            loadMoreLikeThis(brief.id)
+            if (d == null) return@launch
+            tmdbTrailer = d.trailer
+            renderTrailer()
+            d.tagline?.let { t -> findViewById<TextView>(R.id.movie_tagline).apply { text = t; isVisible = true } }
+            val meta = listOfNotNull(
+                (if (d.brief.year > 0) d.brief.year.toString() else null), d.cert,
+                d.runtime.takeIf { it > 0 }?.let { if (it >= 60) "${it / 60}h ${it % 60}m" else "${it}m" },
+                d.genres.take(3).joinToString(", ").ifBlank { null },
+                d.brief.rating?.let { "★ $it" },
+                Titles.clean(item.title).let { c -> listOfNotNull(Titles.badge(item.title), if (c.hdr) "HDR" else null).joinToString(" ").ifBlank { null } }
+            )
+            findViewById<TextView>(R.id.movie_meta).text = meta.joinToString("  ·  ")
+            val people = listOfNotNull(
+                d.cast.take(4).joinToString(", ") { it.name }.ifBlank { null }?.let { "Starring  $it" },
+                d.by?.let { "Director  $it" }
+            )
+            findViewById<TextView>(R.id.movie_people).apply {
+                text = people.joinToString("   ·   ")
+                isVisible = people.isNotEmpty()
+            }
+            Tmdb.img(d.logo, "w500")?.let { url ->
+                val logo = findViewById<ImageView>(R.id.movie_logo)
+                logo.load(url) {
+                    listener(onSuccess = { _, _ ->
+                        logo.isVisible = true
+                        findViewById<TextView>(R.id.movie_title).isVisible = false
+                    })
+                }
+            }
+        }
     }
 
     override fun onResume() {
@@ -105,7 +235,7 @@ class MovieActivity : AppCompatActivity(), CardActions {
     }
 
     private fun renderListButton() {
-        val inList = Prefs.isFavorite(item.key)
+        val inList = Prefs.isFavorite((base ?: item).key)
         listButton.setImageResource(if (inList) R.drawable.ic_check else R.drawable.ic_plus)
         listButton.contentDescription = if (inList) "In My List" else getString(R.string.add_to_my_list)
     }
@@ -129,12 +259,15 @@ class MovieActivity : AppCompatActivity(), CardActions {
         lifecycleScope.launch {
             try {
                 val d = Details.movie(item.id)
-                if (d.name.isNotBlank()) findViewById<TextView>(R.id.movie_title).text = d.name
+                if (d.name.isNotBlank()) findViewById<TextView>(R.id.movie_title).text = Titles.title(d.name)
                 if (d.ext.isNotBlank() && d.ext != item.ext) item = item.copy(ext = d.ext)
+                providerTrailer = Tmdb.youtubeId(d.trailer)
+                renderTrailer()
                 findViewById<TextView>(R.id.movie_meta).text = listOfNotNull(
                     d.year, shortDuration(d.duration), d.genre, d.rating?.let { "★ $it" }
                 ).joinToString("  ·  ")
-                findViewById<TextView>(R.id.movie_plot).text = d.plot.orEmpty()
+                if (findViewById<TextView>(R.id.movie_plot).text.isNullOrBlank()) findViewById<TextView>(R.id.movie_plot).text = d.plot.orEmpty()
+                if (findViewById<TextView>(R.id.movie_tagline).isVisible) return@launch
                 val people = listOfNotNull(
                     d.director?.takeIf { it.isNotBlank() }?.let { "Director  $it" },
                     d.cast?.takeIf { it.isNotBlank() }?.let { cast ->
@@ -145,7 +278,7 @@ class MovieActivity : AppCompatActivity(), CardActions {
                     text = people.joinToString("\n")
                     isVisible = people.isNotEmpty()
                 }
-                (d.backdrop ?: d.image ?: item.image)?.let {
+                if (Tmdb.artFor(base ?: item)?.backdrop == null) (d.backdrop ?: d.image ?: item.image)?.let {
                     findViewById<ImageView>(R.id.movie_backdrop).load(it) { crossfade(true) }
                 }
             } catch (e: CancellationException) {
@@ -157,7 +290,8 @@ class MovieActivity : AppCompatActivity(), CardActions {
         }
     }
 
-    private fun loadMoreLikeThis() {
+    /** TMDB's recommendations that are in the library, else the newest in the same category. */
+    private fun loadMoreLikeThis(tmdbId: Int?) {
         lifecycleScope.launch {
             val section = try {
                 Library.movies(this@MovieActivity)
@@ -166,14 +300,22 @@ class MovieActivity : AppCompatActivity(), CardActions {
             } catch (e: Exception) {
                 return@launch
             }
+            val similar = tmdbId?.let { Tmdb.similar("movie", it) }.orEmpty()
             val cards = withContext(Dispatchers.Default) {
-                val category = item.parentId ?: section.items.firstOrNull { it.id.toString() == item.id }?.categoryId
+                val visible = Titles.oneEach(Arrange.visible(Kind.MOVIE, section) { it.categoryId })
+                val self = Titles.movieKey(section.items.firstOrNull { it.id.toString() == item.id } ?: return@withContext emptyList<Card>())
+                if (similar.isNotEmpty()) {
+                    val find = Tmdb.libraryIndex(visible, { it.name }, { it.tmdb }, { it.year })
+                    val picks = similar.mapNotNull { find(it) }.filter { Titles.movieKey(it) != self }.distinctBy { it.id }.take(20)
+                    if (picks.size >= 3) return@withContext picks.map { Card(SavedItem.of(it), CardStyle.POSTER_SMALL, title = Titles.title(it.name)) }
+                }
+                val category = base?.parentId ?: section.items.firstOrNull { it.id.toString() == item.id }?.categoryId
                     ?: return@withContext emptyList<Card>()
-                section.itemsFor(category)
-                    .filter { it.id.toString() != item.id }
+                Titles.oneEach(section.itemsFor(category))
+                    .filter { Titles.movieKey(it) != self }
                     .sortedByDescending { it.added }
                     .take(20)
-                    .map { Card(SavedItem.of(it), CardStyle.POSTER_SMALL) }
+                    .map { Card(SavedItem.of(it), CardStyle.POSTER_SMALL, title = Titles.title(it.name)) }
             }
             moreAdapter.submit(null, cards)
             findViewById<View>(R.id.movie_more).isVisible = cards.isNotEmpty()

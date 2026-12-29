@@ -8,6 +8,13 @@
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
 
+    <!-- To hand a trailer to the YouTube app when it can't play inside Couch TV. -->
+    <queries>
+        <package android:name="com.amazon.firetv.youtube" />
+        <package android:name="com.google.android.youtube.tv" />
+        <package android:name="com.google.android.youtube" />
+    </queries>
+
     <application
         android:name=".CouchApp"
         android:allowBackup="true"
@@ -58,6 +65,20 @@
         <activity
             android:name=".ui.ArrangeActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation"
+            android:exported="false" />
+
+        <activity
+            android:name=".ui.TrailerActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation"
+            android:exported="false"
+            android:theme="@style/Theme.CouchTV.Player" />
+
+        <activity
+            android:name=".ui.TidyActivity"
+            android:exported="false" />
+
+        <activity
+            android:name=".ui.TeamsActivity"
             android:exported="false" />
 
         <activity
