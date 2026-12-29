@@ -111,6 +111,13 @@
                             android:layout_marginStart="12dp"
                             android:text="More info" />
 
+                        <TextView
+                            android:id="@+id/hero_surprise"
+                            style="@style/Btn"
+                            android:layout_marginStart="12dp"
+                            android:text="🎲  Surprise me"
+                            android:visibility="gone" />
+
                         <ProgressBar
                             android:id="@+id/hero_progress"
                             style="?android:attr/progressBarStyleHorizontal"

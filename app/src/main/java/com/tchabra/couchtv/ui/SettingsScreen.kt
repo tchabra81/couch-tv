@@ -66,6 +66,7 @@ class SettingsScreen(host: MainActivity) : Screen(host) {
         cityButton.setOnClickListener { askCity() }
         root.findViewById<View>(R.id.set_leagues).setOnClickListener { chooseLeagues() }
         teamsButton.setOnClickListener { host.startActivity(android.content.Intent(host, TeamsActivity::class.java)) }
+        root.findViewById<View>(R.id.set_edit_home).setOnClickListener { host.startActivity(android.content.Intent(host, EditHomeActivity::class.java)) }
         root.findViewById<View>(R.id.set_tidy).setOnClickListener { host.startActivity(android.content.Intent(host, TidyActivity::class.java)) }
         root.findViewById<View>(R.id.set_untidy).setOnClickListener {
             AlertDialog.Builder(host)

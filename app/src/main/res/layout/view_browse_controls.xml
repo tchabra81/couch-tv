@@ -1,24 +1,70 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
-    android:layout_height="50dp"
+    android:layout_height="wrap_content"
     android:clipChildren="false"
-    android:gravity="center_vertical"
-    android:orientation="horizontal"
+    android:clipToPadding="false"
+    android:orientation="vertical"
     android:paddingStart="40dp">
 
-    <TextView
-        android:id="@+id/ctl_sort"
-        style="@style/Chip" />
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="50dp"
+        android:clipChildren="false"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
 
-    <TextView
-        android:id="@+id/ctl_watched"
-        style="@style/Chip"
-        android:layout_marginStart="8dp" />
+        <TextView
+            android:id="@+id/ctl_sort"
+            style="@style/Chip" />
 
-    <TextView
-        android:id="@+id/ctl_edit"
-        style="@style/Chip"
-        android:layout_marginStart="8dp"
-        android:text="Edit categories" />
+        <TextView
+            android:id="@+id/ctl_watched"
+            style="@style/Chip"
+            android:layout_marginStart="8dp" />
+
+        <TextView
+            android:id="@+id/ctl_edit"
+            style="@style/Chip"
+            android:layout_marginStart="8dp"
+            android:text="Edit categories" />
+
+        <TextView
+            android:id="@+id/ctl_surprise"
+            style="@style/Chip"
+            android:layout_marginStart="8dp"
+            android:text="🎲  Surprise me"
+            android:visibility="gone" />
+    </LinearLayout>
+
+    <!-- "In the mood for…" (Movies) -->
+    <HorizontalScrollView
+        android:id="@+id/ctl_moods_scroll"
+        android:layout_width="match_parent"
+        android:layout_height="44dp"
+        android:clipChildren="false"
+        android:clipToPadding="false"
+        android:overScrollMode="never"
+        android:scrollbars="none"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:id="@+id/ctl_moods"
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:clipChildren="false"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingEnd="40dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="10dp"
+                android:fontFamily="@font/inter_bold"
+                android:text="In the mood for"
+                android:textColor="@color/text_dim"
+                android:textSize="13sp" />
+        </LinearLayout>
+    </HorizontalScrollView>
 </LinearLayout>

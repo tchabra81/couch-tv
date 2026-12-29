@@ -82,6 +82,14 @@
             android:exported="false" />
 
         <activity
+            android:name=".ui.EditHomeActivity"
+            android:exported="false" />
+
+        <activity
+            android:name=".ui.SurpriseActivity"
+            android:exported="false" />
+
+        <activity
             android:name=".ui.MultiViewActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation"
             android:exported="false"

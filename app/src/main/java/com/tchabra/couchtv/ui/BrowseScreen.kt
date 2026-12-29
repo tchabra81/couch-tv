@@ -15,11 +15,13 @@ import com.tchabra.couchtv.data.Details
 import com.tchabra.couchtv.data.Kind
 import com.tchabra.couchtv.data.Library
 import com.tchabra.couchtv.data.Movie
+import com.tchabra.couchtv.data.Moods
 import com.tchabra.couchtv.data.Prefs
 import com.tchabra.couchtv.data.SavedItem
 import com.tchabra.couchtv.data.Titles
 import com.tchabra.couchtv.data.Tmdb
 import com.tchabra.couchtv.data.Show
+import com.tchabra.couchtv.util.dp
 import com.tchabra.couchtv.util.friendlyError
 import com.tchabra.couchtv.util.toast
 import kotlinx.coroutines.CancellationException
@@ -44,6 +46,11 @@ class BrowseScreen(host: MainActivity, private val kind: Kind) : Screen(host), C
     private val controls: View = host.layoutInflater.inflate(R.layout.view_browse_controls, list, false)
     private val sortButton: TextView = controls.findViewById(R.id.ctl_sort)
     private val watchedButton: TextView = controls.findViewById(R.id.ctl_watched)
+    private val moodsBox: android.widget.LinearLayout = controls.findViewById(R.id.ctl_moods)
+    private val moodChips = ArrayList<Pair<String, TextView>>()
+    private var mood: String? = null
+    private var moodRail: Rail? = null
+    private var moodJob: Job? = null
     private val adapter = RailAdapter(this, host.lifecycleScope, header = controls)
 
     private val isMovies = kind == Kind.MOVIE
@@ -73,6 +80,14 @@ class BrowseScreen(host: MainActivity, private val kind: Kind) : Screen(host), C
             rebuild()
         }
         controls.findViewById<View>(R.id.ctl_edit).setOnClickListener { ArrangeActivity.categories(host, kind) }
+        if (kind == Kind.MOVIE) {
+            controls.findViewById<View>(R.id.ctl_surprise).apply {
+                isVisible = true
+                setOnClickListener { SurpriseActivity.open(host) }
+            }
+            controls.findViewById<View>(R.id.ctl_moods_scroll).isVisible = true
+            buildMoodChips()
+        }
         renderControls()
         list.adapter = adapter
         list.itemAnimator = null
@@ -198,6 +213,50 @@ class BrowseScreen(host: MainActivity, private val kind: Kind) : Screen(host), C
         }
     }
 
+    // ---- In the mood for… ----
+
+    private fun buildMoodChips() {
+        moodChips.forEach { moodsBox.removeView(it.second) }
+        moodChips.clear()
+        Moods.available().forEach { m ->
+            val chip = TextView(host, null, 0, R.style.Chip).apply {
+                text = m.label
+                layoutParams = android.widget.LinearLayout.LayoutParams(android.view.ViewGroup.LayoutParams.WRAP_CONTENT, host.dp(32)).apply { marginEnd = host.dp(8) }
+                isSelected = m.id == mood
+                setOnClickListener { pickMood(if (mood == m.id) null else m.id) }
+            }
+            moodChips += m.id to chip
+            moodsBox.addView(chip)
+        }
+    }
+
+    private fun pickMood(id: String?) {
+        mood = id
+        moodChips.forEach { (mid, chip) -> chip.isSelected = mid == id }
+        moodJob?.cancel()
+        if (id == null) {
+            moodRail = null
+            submit(keepFocus = true)
+            return
+        }
+        val m = Moods.ALL.firstOrNull { it.id == id } ?: return
+        moodJob = host.lifecycleScope.launch {
+            val s = Library.movieSection ?: return@launch
+            val list = Moods.pick(m, s)
+            if (mood != id) return@launch
+            if (list.isEmpty()) {
+                moodRail = null
+                submit(keepFocus = true)
+                host.toast("Nothing in your library for ${m.label} yet")
+                return@launch
+            }
+            moodRail = Rail("mood", "${m.label} · from your library", list.map { poster(SavedItem.of(it)) })
+            submitRows(keepFocus = false)
+            // Straight to the picks; Up goes back to the moods.
+            list.post { list.focusRail(0, 0) }
+        }
+    }
+
     private fun poster(item: SavedItem, rank: Int = 0) = Card(item, CardStyle.POSTER, title = Titles.title(item.title), badge = Titles.badge(item.title), rank = rank)
 
     /** Popular this week (top 10), Because you watched and Top rated: TMDB's lists, limited to what's in the library. */
@@ -303,7 +362,7 @@ class BrowseScreen(host: MainActivity, private val kind: Kind) : Screen(host), C
         val mine = myListRail()
         myListSignature = mine?.cards?.joinToString(",") { it.item.key }.orEmpty()
         val spot = if (keepFocus) adapter.focusedSpot(list) else null
-        val all = listOfNotNull(mine) + smartRails + categoryRails
+        val all = listOfNotNull(moodRail, mine) + smartRails + categoryRails
         adapter.submit(all)
         if (spot != null) list.post { adapter.restoreFocus(list, spot, fallbackRow = 0) }
     }

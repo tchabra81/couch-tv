@@ -41,6 +41,20 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class HomeScreen(host: MainActivity) : Screen(host), CardActions, GameAdapter.Listener {
+    companion object {
+        /** Home's rows, in their usual order: each can be moved or hidden in Settings → Edit Home. */
+        val ROWS = listOf(
+            "teams" to "My teams", "games" to "Games on now", "fav_live" to "Live now on your favorites", "continue" to "Continue watching",
+            "recent_live" to "Recently watched channels", "my_list" to "My List", "new_movies" to "Recently added movies", "new_shows" to "Recently added shows"
+        )
+
+        fun orderedRowIds(): List<String> {
+            val (order, hidden) = Prefs.homeLayout()
+            val ids = ROWS.map { it.first }
+            return (order.filter { it in ids } + ids.filter { it !in order }).filter { it !in hidden }
+        }
+    }
+
     override val root: View = host.layoutInflater.inflate(R.layout.screen_home, host.contentFrame, false)
 
     private val scroll: HomeScrollView = root.findViewById(R.id.home_scroll)
@@ -52,6 +66,7 @@ class HomeScreen(host: MainActivity) : Screen(host), CardActions, GameAdapter.Li
     private val desc: TextView = root.findViewById(R.id.hero_desc)
     private val primary: TextView = root.findViewById(R.id.hero_primary)
     private val secondary: TextView = root.findViewById(R.id.hero_secondary)
+    private val surprise: TextView = root.findViewById(R.id.hero_surprise)
     private val heroProgress: ProgressBar = root.findViewById(R.id.hero_progress)
     private val heroProgressText: TextView = root.findViewById(R.id.hero_progress_text)
     private val railsBox: LinearLayout = root.findViewById(R.id.home_rails)
@@ -123,6 +138,8 @@ class HomeScreen(host: MainActivity) : Screen(host), CardActions, GameAdapter.Li
         val toTop = View.OnFocusChangeListener { _, hasFocus -> if (hasFocus) scroll.smoothScrollTo(0, 0) }
         primary.onFocusChangeListener = toTop
         secondary.onFocusChangeListener = toTop
+        surprise.onFocusChangeListener = toTop
+        surprise.setOnClickListener { SurpriseActivity.open(host) }
         hero.isVisible = false
     }
 
@@ -247,9 +264,9 @@ class HomeScreen(host: MainActivity) : Screen(host), CardActions, GameAdapter.Li
             }
         }
         teamAdapter.submit(statuses)
-        if (teamsRow.parent !== railsBox) {
-            (teamsRow.parent as? ViewGroup)?.removeView(teamsRow)
-            railsBox.addView(teamsRow, if (tidyCard.parent === railsBox) 1 else 0)
+        if (teamsRow.parent !== railsBox && "teams" in orderedRowIds()) {
+            railSignature = null
+            renderRails(rails.ifEmpty { buildRails(Prefs.continueWatching()) })
             state.hide()
         }
     }
@@ -291,9 +308,10 @@ class HomeScreen(host: MainActivity) : Screen(host), CardActions, GameAdapter.Li
             val hadFocus = gamesRow.hasFocus()
             railsBox.removeView(gamesRow)
             if (hadFocus) focusContent()
-        } else if (list.isNotEmpty() && !attached) {
-            (gamesRow.parent as? ViewGroup)?.removeView(gamesRow)
-            railsBox.addView(gamesRow, 0)
+        } else if (list.isNotEmpty() && !attached && "games" in orderedRowIds()) {
+            // Rebuild the rows so the games go where Edit Home puts them.
+            railSignature = null
+            renderRails(rails.ifEmpty { buildRails(Prefs.continueWatching()) })
             state.hide()
         }
     }
@@ -418,6 +436,8 @@ class HomeScreen(host: MainActivity) : Screen(host), CardActions, GameAdapter.Li
         if (changed || meta.text.isNullOrBlank()) meta.text = metaText
         if (changed || !descText.isNullOrBlank()) desc.text = descText.orEmpty()
         primary.text = primaryText
+        // Surprise me sits next to a movie or show, not next to a live game.
+        surprise.isVisible = !key.startsWith("team:") && (latestMovies?.isNotEmpty() == true)
         secondary.isVisible = secondaryText != null
         secondary.text = secondaryText
         if (changed) {
@@ -591,7 +611,8 @@ class HomeScreen(host: MainActivity) : Screen(host), CardActions, GameAdapter.Li
 
     private fun renderRails(list: List<Rail>) {
         val showTidy = tidyCount >= 5 && !Tidy.done()
-        val signature = "tidy:$showTidy|" + list.joinToString("|") { r -> r.id + ":" + r.cards.joinToString(",") { it.item.key + it.progress + (it.chip ?: "") } }
+        val ids = orderedRowIds()
+        val signature = "tidy:$showTidy|${ids.joinToString(",")}|teams:${teamAdapter.itemCount}|games:${gameAdapter.itemCount > 0}|" + list.joinToString("|") { r -> r.id + ":" + r.cards.joinToString(",") { it.item.key + it.progress + (it.chip ?: "") } }
         if (signature == railSignature) {
             // Same rows; just let live cards pick up what's on now.
             for (i in 0 until railsBox.childCount) {
@@ -616,12 +637,15 @@ class HomeScreen(host: MainActivity) : Screen(host), CardActions, GameAdapter.Li
             }
         }
 
-        rails = list
+        val byId = list.associateBy { it.id }
+        rails = list.filter { it.id in ids }
         railsBox.removeAllViews()
         if (showTidy) railsBox.addView(tidyCard)
-        if (teamAdapter.itemCount > 0 && Prefs.myTeams().isNotEmpty()) railsBox.addView(teamsRow)
-        if (gameAdapter.itemCount > 0) railsBox.addView(gamesRow)
-        list.forEach { inflateRail(railsBox, it, this, host.lifecycleScope) }
+        for (id in ids) when (id) {
+            "teams" -> if (teamAdapter.itemCount > 0 && Prefs.myTeams().isNotEmpty()) railsBox.addView(teamsRow)
+            "games" -> if (gameAdapter.itemCount > 0) railsBox.addView(gamesRow)
+            else -> byId[id]?.let { inflateRail(railsBox, it, this, host.lifecycleScope) }
+        }
 
         if (focusRail != null) {
             val target = (0 until railsBox.childCount).firstOrNull { railsBox.getChildAt(it).tag == focusRail }

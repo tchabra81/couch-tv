@@ -593,6 +593,28 @@ object Prefs {
         touch("tidy")
     }
 
+    // ---- Home rows: order and which are hidden, per profile (synced) ----
+
+    /** Row ids in the order the person set, and the hidden ones. Rows not listed keep their usual place. */
+    fun homeLayout(): Pair<List<String>, Set<String>> = try {
+        val o = JSONObject(sp.getString(xk("home"), null) ?: "{}")
+        val order = o.optJSONArray("order")?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: emptyList()
+        val hidden = o.optJSONArray("hidden")?.let { a -> (0 until a.length()).map { a.optString(it) }.toSet() } ?: emptySet()
+        order to hidden
+    } catch (e: Exception) {
+        emptyList<String>() to emptySet()
+    }
+
+    fun setHomeLayout(order: List<String>, hidden: Set<String>) {
+        sp.edit().putString(xk("home"), JSONObject().put("order", JSONArray(order)).put("hidden", JSONArray(hidden.toList())).toString()).apply()
+        touch("home")
+    }
+
+    fun resetHomeLayout() {
+        sp.edit().putString(xk("home"), "{}").apply()
+        touch("home")
+    }
+
     /** A plan that allows only one stream at a time: Multiview can't work, so it's hidden. */
     val oneStream: Boolean get() = maxConnections == 1
 

@@ -29,7 +29,7 @@ import java.security.SecureRandom
 object Sync {
     private const val URL = "https://couch-tv-sync.ty-chabra.workers.dev/"
     private const val ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
-    private val FIELDS = listOf("favorites", "recent", "watched", "hiddenCats", "orderCats", "hiddenChannels", "sort", "teams", "leagues", "searches", "tidy")
+    private val FIELDS = listOf("favorites", "recent", "watched", "hiddenCats", "orderCats", "hiddenChannels", "sort", "teams", "leagues", "searches", "tidy", "home")
     private val CAT_KINDS = listOf("LIVE", "MOVIE", "SERIES")
     private val SORT_KINDS = listOf("MOVIE", "SERIES")
 
@@ -173,6 +173,7 @@ object Sync {
             "leagues" -> setJson(k(p, "leagues", true))
             "searches" -> listJson(k(p, "searches", true))
             "tidy" -> sp.getString(k(p, "tidy", true), null)?.let { try { JSONObject(it) } catch (e: Exception) { null } }
+            "home" -> sp.getString(k(p, "home", true), null)?.let { try { JSONObject(it) } catch (e: Exception) { null } }
             else -> null
         }
     }
@@ -202,6 +203,7 @@ object Sync {
             "leagues" -> if (v is JSONArray) e.putStringSet(k(p, "leagues", true), strings(v)) else e.remove(k(p, "leagues", true))
             "searches" -> e.putString(k(p, "searches", true), (v as? JSONArray ?: JSONArray()).toString())
             "tidy" -> if (v is JSONObject) e.putString(k(p, "tidy", true), v.toString()) else e.remove(k(p, "tidy", true))
+            "home" -> if (v is JSONObject) e.putString(k(p, "home", true), v.toString()) else e.remove(k(p, "home", true))
         }
         e.apply()
     }
@@ -255,7 +257,7 @@ object Sync {
     }
 
     private fun emptyFor(f: String): Any = when (f) {
-        "hiddenCats", "orderCats", "sort", "tidy" -> JSONObject()
+        "hiddenCats", "orderCats", "sort", "tidy", "home" -> JSONObject()
         "leagues" -> JSONObject.NULL
         else -> JSONArray()
     }

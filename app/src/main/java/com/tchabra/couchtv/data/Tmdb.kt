@@ -286,6 +286,10 @@ object Tmdb {
     suspend fun list(kind: String, name: String): List<Brief> =
         if (!enabled) emptyList() else briefs(getJson("/tmdb/list?kind=$kind&list=$name", if (name == "trending") 12 * 3600_000L else 3 * DAY))
 
+    /** Popular titles for a mood ("funny", "scary"...); empty with an older service that doesn't know moods. */
+    suspend fun discover(kind: String, mood: String): List<Brief> =
+        if (!enabled) emptyList() else briefs(getJson("/tmdb/discover?kind=$kind&mood=$mood", 12 * 3600_000L))
+
     suspend fun similar(kind: String, id: Int): List<Brief> = if (!enabled) emptyList() else briefs(getJson("/tmdb/similar?kind=$kind&id=$id", 14 * DAY))
 
     /** The top few TMDB choices for a title, for "Wrong match?". */
