@@ -158,6 +158,8 @@ class TidyActivity : AppCompatActivity() {
             val g = groups[position]
             val isOn = on[g.id] == true
             val kept = (g.cats.map { "${it.kind.name}:${it.id}" } + g.channels.map { "ch:${it.id}" }).count { it in off }
+            // Up from the first group goes to "Hide", the button that finishes the job.
+            h.itemView.nextFocusUpId = if (position == 0) R.id.arrange_show_all else View.NO_ID
             h.icon.setImageResource(if (isOn) R.drawable.ic_check else R.drawable.ic_circle)
             h.name.text = "${g.title}  ·  ${g.size - kept}"
             h.sub.text = g.sub
