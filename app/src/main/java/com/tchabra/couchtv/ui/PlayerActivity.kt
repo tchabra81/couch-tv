@@ -398,6 +398,15 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // ⏪ and ⏩ work everywhere while watching live, the live games list included.
+        if (isLive && ::player.isInitialized && (event.keyCode == KeyEvent.KEYCODE_MEDIA_REWIND || event.keyCode == KeyEvent.KEYCODE_MEDIA_PREVIOUS ||
+                event.keyCode == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD || event.keyCode == KeyEvent.KEYCODE_MEDIA_NEXT)) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                if (panel.isVisible) hidePanel()
+                if (event.keyCode == KeyEvent.KEYCODE_MEDIA_REWIND || event.keyCode == KeyEvent.KEYCODE_MEDIA_PREVIOUS) swapBack() else nextGame()
+            }
+            return true
+        }
         if (isLive && ::panel.isInitialized && panel.isVisible) {
             // The channel list has the remote; keep it open while it's being used.
             handler.removeCallbacks(closePanel)
@@ -535,38 +544,50 @@ class PlayerActivity : AppCompatActivity() {
         tuneTo(back)
     }
 
-    /** Live games right now, best first, each with the channel most likely showing it. */
-    private fun computeLiveGames(): List<Pair<Game, LiveChannel?>> {
+    private var liveGamesAt = 0L
+    private var liveGamesCache: List<Pair<Game, LiveChannel?>> = emptyList()
+
+    /** Live games right now, best first, each with the channel most likely showing it. Matching every channel is slow on the TV, so it runs off the main thread and is kept for 30 seconds. */
+    private suspend fun computeLiveGames(fresh: Boolean = false): List<Pair<Game, LiveChannel?>> {
+        val now = SystemClock.elapsedRealtime()
+        if (!fresh && now - liveGamesAt < 30_000 && liveGamesCache.isNotEmpty()) return liveGamesCache
         val s = Library.liveSection
-        return Sports.order(Sports.cachedGames().filter { it.isLive })
-            .map { g -> g to s?.let { sec -> Sports.channelsFor(g, sec).firstOrNull { Arrange.isChannelShown(it.channel) }?.channel } }
-            .sortedWith(compareBy<Pair<Game, LiveChannel?>> { if (it.second != null) 0 else 1 }.thenBy { if (Sports.isClose(it.first)) 0 else 1 })
+        val list = withContext(Dispatchers.Default) {
+            Sports.order(Sports.cachedGames().filter { it.isLive })
+                .map { g -> g to s?.let { sec -> Sports.channelsFor(g, sec).firstOrNull { Arrange.isChannelShown(it.channel) }?.channel } }
+                .sortedWith(compareBy<Pair<Game, LiveChannel?>> { if (it.second != null) 0 else 1 }.thenBy { if (Sports.isClose(it.first)) 0 else 1 })
+        }
+        liveGamesCache = list
+        liveGamesAt = now
+        return list
     }
 
     private fun currentGameKey(): String? = items.getOrNull(player.currentMediaItemIndex)?.let { Sports.gameOnChannel(it.streamId)?.key }
 
-    private fun nextGame() {
+    private fun nextGame() = lifecycleScope.launch {
         val list = computeLiveGames().filter { it.second != null }
         if (list.isEmpty()) {
             toast("No live games on your channels right now")
-            return
+            return@launch
         }
+        val playing = items.getOrNull(player.currentMediaItemIndex)?.streamId
         val at = list.indexOfFirst { it.first.key == currentGameKey() }
-        val pick = list[(at + 1) % list.size]
-        val ch = pick.second ?: return
-        if (ch.id == items.getOrNull(player.currentMediaItemIndex)?.streamId) {
+        // The next game, in order, that's on a different channel from this one.
+        val pick = (1..list.size).map { list[(at + it + list.size) % list.size] }.firstOrNull { it.second?.id != playing }
+        val ch = pick?.second
+        if (pick == null || ch == null) {
             toast("This is the only live game on your channels")
-            return
+            return@launch
         }
         toast("Next game: ${pick.first.away.abbr.ifBlank { pick.first.away.short }} at ${pick.first.home.abbr.ifBlank { pick.first.home.short }}")
         tuneTo(SavedItem.of(ch))
     }
 
     /** ☰: every live game, with OK to switch. Multiview is offered here on plans with more than one stream. */
-    private fun showGames() {
+    private fun showGames() = lifecycleScope.launch {
+        liveGames = computeLiveGames()
         overlay.isVisible = false
         gamesMode = true
-        liveGames = computeLiveGames()
         panel.isVisible = true
         panelGroup.text = if (liveGames.isEmpty()) "Live games" else "Live games · ${liveGames.size}"
         panelSub.text = if (liveGames.isEmpty()) "No games in progress right now" else "OK switch  ·  ⏪ last channel  ·  ⏩ next game"
@@ -579,20 +600,18 @@ class PlayerActivity : AppCompatActivity() {
         handler.removeCallbacks(closePanel)
         handler.postDelayed(closePanel, 30_000)
         // Scores may be a little old: freshen them, then redraw.
-        lifecycleScope.launch {
-            try {
-                Sports.games(Prefs.leagues() + Prefs.myTeams().map { it.first.substringBefore(':') }, force = true)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                return@launch
-            }
-            if (gamesMode && panel.isVisible) {
-                val fresh = computeLiveGames()
-                if (fresh.size == liveGames.size) {
-                    liveGames = fresh
-                    panelAdapter.notifyItemRangeChanged(0, fresh.size)
-                }
+        try {
+            Sports.games(Prefs.leagues() + Prefs.myTeams().map { it.first.substringBefore(':') }, force = true)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return@launch
+        }
+        if (gamesMode && panel.isVisible) {
+            val fresh = computeLiveGames(fresh = true)
+            if (fresh.size == liveGames.size) {
+                liveGames = fresh
+                panelAdapter.notifyItemRangeChanged(0, fresh.size)
             }
         }
     }

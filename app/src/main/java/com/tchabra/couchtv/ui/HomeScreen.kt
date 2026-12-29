@@ -107,14 +107,7 @@ class HomeScreen(host: MainActivity) : Screen(host), CardActions, GameAdapter.Li
             refresh()
             focusContent()
         }
-        // Better pictures arrive after the first draw.
-        Tmdb.addListener {
-            val k = heroKey
-            if (host.isCurrent(this) && k != null && !k.startsWith("team:")) {
-                heroKey = null
-                renderHero(Prefs.continueWatching())
-            }
-        }
+
         teamAdapter.onClick = { st ->
             val g = st.live?.let { l -> Sports.cachedGames().firstOrNull { it.key == l.key } ?: l }
             if (g != null && !g.isFinal) GameActions.watch(host, g, gameMatches, gameAdapter.games)
@@ -133,7 +126,23 @@ class HomeScreen(host: MainActivity) : Screen(host), CardActions, GameAdapter.Li
         hero.isVisible = false
     }
 
+    // Better pictures arrive after the first draw: redraw the top once the shown title's picture changes.
+    private var heroArt: String? = null
+    private val artArrived: () -> Unit = {
+        val k = heroKey
+        if (host.isCurrent(this) && k != null && !k.startsWith("team:")) {
+            val art = Prefs.continueWatching().firstOrNull()?.item?.let { Tmdb.artFor(if (it.kind == Kind.EPISODE) SavedItem(Kind.SERIES, it.parentId ?: "", it.subtitle ?: it.title, null) else it) }
+                ?: latestMovies?.firstOrNull()?.let { Tmdb.artFor(SavedItem.of(it)) }
+            if (art?.backdrop != null && art.backdrop != heroArt) {
+                heroArt = art.backdrop
+                heroKey = null
+                renderHero(Prefs.continueWatching())
+            }
+        }
+    }
+
     override fun onShown() {
+        Tmdb.addListener(artArrived)
         refresh()
         if (!libraryLoaded && loadJob?.isActive != true) load()
         startGames()
@@ -141,6 +150,7 @@ class HomeScreen(host: MainActivity) : Screen(host), CardActions, GameAdapter.Li
 
     override fun onResume() {
         if (host.isCurrent(this)) {
+            Tmdb.addListener(artArrived)
             refresh()
             startGames()
         }
@@ -148,10 +158,12 @@ class HomeScreen(host: MainActivity) : Screen(host), CardActions, GameAdapter.Li
 
     override fun onPause() {
         gamesTick?.cancel()
+        Tmdb.removeListener(artArrived)
     }
 
     override fun onHidden() {
         gamesTick?.cancel()
+        Tmdb.removeListener(artArrived)
     }
 
     // ---- games on now ----
@@ -585,8 +597,8 @@ class HomeScreen(host: MainActivity) : Screen(host), CardActions, GameAdapter.Li
             if (focused != null && isAncestor(child, focused)) {
                 focusRail = child.tag as? String
                 focusRow = i
-                val rv = child.findViewById<RecyclerView>(R.id.rail_list)
-                rv.findContainingViewHolder(focused)?.bindingAdapterPosition?.let { focusIndex = it.coerceAtLeast(0) }
+                val rv = child.findViewById<RecyclerView?>(R.id.rail_list)
+                rv?.findContainingViewHolder(focused)?.bindingAdapterPosition?.let { focusIndex = it.coerceAtLeast(0) }
             }
         }
 
@@ -600,10 +612,13 @@ class HomeScreen(host: MainActivity) : Screen(host), CardActions, GameAdapter.Li
         if (focusRail != null) {
             val target = (0 until railsBox.childCount).firstOrNull { railsBox.getChildAt(it).tag == focusRail }
                 ?: focusRow.coerceAtMost(railsBox.childCount - 1)
-            if (target >= 0) {
-                railsBox.getChildAt(target).findViewById<RecyclerView>(R.id.rail_list)?.focusCard(focusIndex)
+            val targetList = if (target >= 0) railsBox.getChildAt(target).findViewById<RecyclerView?>(R.id.rail_list) else null
+            if (targetList != null) {
+                targetList.focusCard(focusIndex)
             } else if (primary.isVisible) {
                 primary.requestFocus()
+            } else {
+                focusContent()
             }
         }
     }

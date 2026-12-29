@@ -77,8 +77,9 @@ object Tidy {
             val byName = HashMap<String, MutableList<LiveChannel>>()
             for (c in live.items) {
                 if (c.id.toString() in hiddenIds || c.categoryId in hiddenCats || c.categoryId in skip) continue
-                val k = Titles.norm(BACKUP.replace(Titles.title(c.name), ""))
-                if (k.length < 2) continue
+                // Same name and same country: "UK: Sky Sports" and "US: Sky Sports" aren't copies of each other.
+                val k = (Titles.prefixTag(c.name) ?: "") + "|" + Titles.norm(BACKUP.replace(Titles.title(c.name), ""))
+                if (k.substringAfter('|').length < 2) continue
                 byName.getOrPut(k) { mutableListOf() }.add(c)
             }
             for (list in byName.values) {
@@ -97,7 +98,8 @@ object Tidy {
     fun hasUndo(): Boolean {
         val r = Prefs.tidyRecord() ?: return false
         val cats = r.optJSONObject("cats")
-        return (r.optJSONArray("channels")?.length() ?: 0) > 0 || (cats != null && cats.keys().asSequence().any { (cats.optJSONArray(it)?.length() ?: 0) > 0 })
+        return (r.optJSONArray("channelKeys")?.length() ?: 0) > 0 || (r.optJSONArray("channels")?.length() ?: 0) > 0 ||
+            (cats != null && cats.keys().asSequence().any { (cats.optJSONArray(it)?.length() ?: 0) > 0 })
     }
 
     fun apply(cats: List<Cat>, channels: List<LiveChannel>) {
@@ -112,9 +114,12 @@ object Tidy {
         }
         val items = channels.map { SavedItem.of(it) }
         if (items.isNotEmpty()) Prefs.hideChannels(items)
-        val chans = prev.optJSONArray("channels") ?: JSONArray()
-        items.forEach { chans.put(it.toJson()) }
-        Prefs.setTidyRecord(JSONObject().put("at", System.currentTimeMillis()).put("done", true).put("cats", byKind).put("channels", chans))
+        // Only the keys: the channels themselves are already in the hidden list, and the record syncs.
+        val keys = prev.optJSONArray("channelKeys") ?: JSONArray()
+        items.forEach { keys.put(it.key) }
+        val rec = JSONObject().put("at", System.currentTimeMillis()).put("done", true).put("cats", byKind).put("channelKeys", keys)
+        prev.optJSONArray("channels")?.let { rec.put("channels", it) }
+        Prefs.setTidyRecord(rec)
     }
 
     fun dismiss() {
@@ -134,7 +139,8 @@ object Tidy {
                 Prefs.setCategoriesHidden(kind, ids, false)
             }
         }
-        val keys = r.optJSONArray("channels")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it)?.let { o -> SavedItem.fromJson(o)?.key } } } ?: emptyList()
+        val keys = (r.optJSONArray("channelKeys")?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: emptyList()) +
+            (r.optJSONArray("channels")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it)?.let { o -> SavedItem.fromJson(o)?.key } } } ?: emptyList())
         if (keys.isNotEmpty()) {
             val hidden = Prefs.hiddenChannels().map { it.key }.toSet()
             n += keys.count { it in hidden }

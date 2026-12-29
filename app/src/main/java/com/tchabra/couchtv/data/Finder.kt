@@ -18,9 +18,15 @@ object Finder {
 
     val EMPTY = Results(null, emptyList(), emptyList(), emptyList(), emptyList(), null)
 
+    /** Thrown when a newer search replaced this one, so the old one stops early. */
+    class Stale : kotlinx.coroutines.CancellationException("replaced by a newer search")
+
+    private var alive: () -> Boolean = { true }
+
     private fun <T : Any> ranked(items: List<T>, name: (T) -> String, q: Titles.Query, typos: Boolean, limit: Int): List<Pair<T, Double>> {
         val out = ArrayList<Pair<T, Double>>()
-        for (it in items) {
+        for ((n, it) in items.withIndex()) {
+            if (n % 2000 == 0 && !alive()) throw Stale()
             val s = Titles.score(q, Titles.prepOf(it, name(it)), typos)
             if (s > 0) out.add(it to s)
         }
@@ -37,7 +43,9 @@ object Finder {
         return best
     }
 
-    fun run(text: String, channels: List<LiveChannel>, movies: List<Movie>, shows: List<Show>, games: List<Game>): Results {
+    @Synchronized
+    fun run(text: String, channels: List<LiveChannel>, movies: List<Movie>, shows: List<Show>, games: List<Game>, alive: () -> Boolean = { true }): Results {
+        this.alive = alive
         val q = Titles.query(text)
         if (q.full.isEmpty()) return EMPTY
         fun pass(typos: Boolean): List<List<Pair<Any, Double>>> {

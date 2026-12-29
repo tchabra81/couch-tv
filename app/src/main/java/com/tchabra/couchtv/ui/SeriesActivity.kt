@@ -313,7 +313,7 @@ class SeriesActivity : AppCompatActivity(), CardActions {
         AlertDialog.Builder(this)
             .setTitle("${Playback.episodeLabel(episode)} · ${cleanTitle(episode)}")
             .setItems(arrayOf("Play", "Play from the beginning")) { _, which ->
-                Playback.playEpisodes(this, seasonItems(seasons[selectedSeason]), index, fromStart = which == 1)
+                Playback.playEpisodes(this, queueFrom(seasons[selectedSeason]), index, fromStart = which == 1)
             }
             .show()
     }

@@ -178,7 +178,7 @@ object Prefs {
         val out = HashMap<String, Pair<Long, Long>>()
         for (k in r.keys()) {
             val o = r.optJSONObject(k) ?: continue
-            if (!o.optBoolean("del")) out[k] = o.optLong("pos") to o.optLong("dur")
+            if (!o.optBoolean("del") && !o.optBoolean("next") && o.optLong("dur") > 0L) out[k] = o.optLong("pos") to o.optLong("dur")
         }
         return out
     }
@@ -186,7 +186,7 @@ object Prefs {
     /** (positionMs, durationMs) or null. */
     fun progressOf(key: String): Pair<Long, Long>? {
         val o = progressRoot().optJSONObject(key) ?: return null
-        if (o.optBoolean("del")) return null
+        if (o.optBoolean("del") || o.optBoolean("next") || o.optLong("dur") <= 0L) return null
         return o.optLong("pos") to o.optLong("dur")
     }
 

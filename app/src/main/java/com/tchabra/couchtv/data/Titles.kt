@@ -31,6 +31,10 @@ object Titles {
 
     private val cache = ConcurrentHashMap<String, Clean>()
 
+    // Tags that are also English words ("IT: Chapter Two"): only taken off in [brackets], |pipes| or with " - ".
+    private val WORDLIKE = setOf("IT", "IN", "NO", "AL", "MAX", "TOP", "NEW", "VIP", "UP", "ATV")
+    private val THIS_YEAR = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
+
     fun clean(raw: String): Clean {
         cache[raw]?.let { return it }
         var s = raw.replace(Regex("\\s+"), " ").trim()
@@ -49,8 +53,10 @@ object Titles {
         }
         for (i in 0 until 3) {
             val m = PREFIX.find(s) ?: break
-            if (m.range.first != 0 || m.groupValues[1].uppercase() !in TAGS || m.value.length >= s.length) break
-            note(m.groupValues[1])
+            val tag = m.groupValues[1].uppercase()
+            if (m.range.first != 0 || tag !in TAGS || m.value.length >= s.length) break
+            if (tag in WORDLIKE && !Regex("^\\s*[\\[(|┃【]|\\s-\\s|\\s–\\s").containsMatchIn(m.value)) break
+            note(tag)
             s = s.substring(m.value.length)
         }
         s = BRACKETS.replace(s) { m ->
@@ -68,20 +74,30 @@ object Titles {
         }
         var year = 0
         YEAR_END.find(s)?.let { m ->
-            if (m.range.first > 0) {
-                year = m.groupValues[1].toInt()
+            val y = m.groupValues[1].toInt()
+            // A year in brackets is the release year; a bare one only when it isn't in the future ("Blade Runner 2049" keeps its 2049).
+            val bracketed = m.value.trim().startsWith("(") || m.value.trim().startsWith("[")
+            if (m.range.first > 0 && (bracketed || y <= THIS_YEAR + 1)) {
+                year = y
                 s = s.substring(0, m.range.first)
             }
         }
         s = s.replace(Regex("\\s+[-–|:]+\\s*$"), "").replace(Regex("^[\\s\\-–|:]+"), "").replace(Regex("\\s+"), " ").trim()
         val out = Clean(s.ifEmpty { raw.trim() }, year, quality, hdr, lang)
-        if (cache.size > 60_000) cache.clear()
+        if (cache.size > 200_000) cache.clear()
         cache[raw] = out
         return out
     }
 
     /** Just the tidy title. */
     fun title(raw: String): String = clean(raw).title
+
+    /** The country or language tag in front of a name ("US" for "US: ESPN HD"), if there is one. */
+    fun prefixTag(raw: String): String? {
+        val m = PREFIX.find(raw.trim()) ?: return null
+        val tag = m.groupValues[1].uppercase()
+        return tag.takeIf { m.range.first == 0 && it in TAGS && it != "4K" && it != "HD" && it != "FHD" && it != "UHD" && it != "SD" }
+    }
 
     private val MARKS = Regex("\\p{Mn}+")
     private val NON_ALNUM = Regex("[^a-z0-9]+")
@@ -184,7 +200,9 @@ object Titles {
     class Prepared(val full: String, val words: List<String>)
 
     fun prepare(name: String): Prepared {
-        val words = fold(clean(name).title).split(NON_ALNUM).filter { it.isNotEmpty() }
+        // The year stays searchable ("wonder woman 1984" finds "Wonder Woman 1984 (2020)").
+        val c = clean(name)
+        val words = fold(c.title + if (c.year > 0) " ${c.year}" else "").split(NON_ALNUM).filter { it.isNotEmpty() }
         return Prepared(words.joinToString(""), words)
     }
 

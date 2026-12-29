@@ -45,6 +45,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -87,6 +88,8 @@ class SearchScreen(host: MainActivity) : Screen(host), CardActions, GameAdapter.
             adapter = gameAdapter
         }
         buildKeys()
+        input.isFocusable = false
+        input.isFocusableInTouchMode = false
         input.doAfterTextChanged { if (input.hasFocus()) setQuery(it?.toString().orEmpty()) }
         input.setOnEditorActionListener { _, actionId, event ->
             val enter = event != null && event.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN
@@ -134,6 +137,8 @@ class SearchScreen(host: MainActivity) : Screen(host), CardActions, GameAdapter.
     }
 
     private fun openKeyboard() {
+        input.isFocusable = true
+        input.isFocusableInTouchMode = true
         input.setText(query)
         input.setSelection(query.length)
         input.requestFocus()
@@ -144,6 +149,9 @@ class SearchScreen(host: MainActivity) : Screen(host), CardActions, GameAdapter.
     private fun hideKeyboard() {
         val imm = host.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
         imm?.hideSoftInputFromWindow(input.windowToken, 0)
+        // The hidden box only takes focus while the keyboard is open, so the remote can't get lost in it.
+        input.isFocusable = false
+        input.isFocusableInTouchMode = false
     }
 
     override fun onShown() {
@@ -174,9 +182,13 @@ class SearchScreen(host: MainActivity) : Screen(host), CardActions, GameAdapter.
 
     /** Voice search and "Search for…" from other screens land here. */
     fun searchFor(text: String) {
+        focusAfter = true
         setQuery(text, delayMs = 0)
-        root.post { if (!focusResults()) focusContent() }
+        if (text.isBlank()) focusContent()
     }
+
+    /** Set by searchFor: put the remote on the results once they're in. */
+    private var focusAfter = false
 
     override fun onBack(): Boolean {
         // From the results, Back returns to the letters first.
@@ -248,18 +260,27 @@ class SearchScreen(host: MainActivity) : Screen(host), CardActions, GameAdapter.
                 live?.items.orEmpty().filter { Arrange.isChannelShown(it) },
                 movies?.items.orEmpty().filter { it.categoryId !in hiddenMovies },
                 shows?.items.orEmpty().filter { it.categoryId !in hiddenShows },
-                Sports.cachedGames().filter { !it.isFinal }
+                Sports.cachedGames().filter { !it.isFinal },
+                alive = { isActive }
             )
         }
         if (text != query) return
         found = r
-        if (live != null && r.games.isNotEmpty()) gameMatches = GameActions.matchAll(r.games, live)
         render()
+        if (focusAfter) {
+            focusAfter = false
+            root.post { if (!focusResults()) focusContent() }
+        }
+        // Channels for the games come after: the rest of the results don't wait for them.
+        if (live != null && r.games.isNotEmpty()) {
+            gameMatches = GameActions.matchAll(r.games, live)
+            if (text == query) gameAdapter.submit(r.games, gameMatches)
+        }
     }
 
     private fun renderRecent() {
         recentBox.removeAllViews()
-        val list = Prefs.recentSearches().take(5)
+        val list = Prefs.recentSearches().take(2)
         recentLabel.isVisible = list.isNotEmpty()
         list.forEach { t ->
             val pill = host.layoutInflater.inflate(R.layout.item_pill, recentBox, false) as TextView

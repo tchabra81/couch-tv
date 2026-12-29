@@ -78,21 +78,45 @@ class BrowseScreen(host: MainActivity, private val kind: Kind) : Screen(host), C
         list.itemAnimator = null
         list.setItemViewCacheSize(4)
         info.isInvisible = true
-        // Better pictures and details arrive after the first draw.
-        Tmdb.addListener {
-            if (!host.isCurrent(this)) return@addListener
-            shownItem?.let { shownKey = null; describe(it, immediate = true) }
+
+    }
+
+    // Better pictures arrive after the first draw: redraw the header only when the focused title's picture arrives.
+    private var shownArt: String? = null
+    private val artArrived: () -> Unit = {
+        if (host.isCurrent(this)) {
+            shownItem?.let { item ->
+                val art = Tmdb.artFor(item)
+                val key = art?.let { "${it.id}" }
+                if (key != null && key != shownArt) {
+                    shownArt = key
+                    applyArt(item, art)
+                }
+            }
             if (loaded && !smartTried && Tmdb.enabled) loadSmart()
         }
     }
 
+    /** Puts TMDB's picture, rating and description in the header, keeping what the provider sent otherwise. */
+    private fun applyArt(item: SavedItem, art: Tmdb.Brief) {
+        art.overview?.let { desc.text = it }
+        Tmdb.img(art.backdrop, "w1280")?.let { setBackdrop(it) }
+        if (art.rating != null && !meta.text.contains("★")) meta.text = listOf(meta.text.toString(), "★ ${art.rating}").filter { it.isNotBlank() }.joinToString("  ·  ")
+    }
+
     override fun onShown() {
+        Tmdb.addListener(artArrived)
         if (!loaded && !loading) load(false) else if (!rebuildIfArranged()) refreshMyList()
     }
 
     override fun onResume() {
+        if (host.isCurrent(this)) Tmdb.addListener(artArrived)
         if (loaded && host.isCurrent(this) && !rebuildIfArranged()) refreshMyList()
     }
+
+    override fun onPause() = Tmdb.removeListener(artArrived)
+
+    override fun onHidden() = Tmdb.removeListener(artArrived)
 
     private fun renderControls() {
         sortButton.text = "Sort: ${Arrange.sortName(Prefs.sortMode(kind))}"
@@ -138,15 +162,16 @@ class BrowseScreen(host: MainActivity, private val kind: Kind) : Screen(host), C
                 val out = ArrayList<Rail>()
                 val visible = Arrange.visible(Kind.MOVIE, s) { it.categoryId }
                 val hideWatched = Prefs.hideWatched(Kind.MOVIE)
-                val latest = Titles.oneEach(visible.asSequence()
-                    .filter { !hideWatched || !Prefs.isWatched("MOVIE:${it.id}") }
-                    .sortedByDescending { it.added }.take(60).toList()).take(40)
+                // Watched in any copy counts as watched.
+                val watchedKeys = if (hideWatched) visible.filter { Prefs.isWatched("MOVIE:${it.id}") }.map { Titles.movieKey(it) }.toHashSet() else emptySet()
+                fun unwatched(list: List<Movie>) = if (watchedKeys.isEmpty()) list else list.filter { Titles.movieKey(it) !in watchedKeys }
+                val latest = unwatched(Titles.oneEach(visible.sortedByDescending { it.added }.take(80))).take(40)
                 if (latest.isNotEmpty() && latest.first().added > 0) {
                     out += Rail("new", "Recently added", latest.map { poster(SavedItem.of(it)) })
                 }
                 Arrange.categories(Kind.MOVIE, s).forEach { c ->
                     // One card per movie: the provider's extra copies (4K, other languages) are picked on its page.
-                    val items = Titles.oneEach(Arrange.sortMovies(s.itemsFor(c.id)))
+                    val items = unwatched(Titles.oneEach(Arrange.sortMovies(s.itemsFor(c.id))))
                     if (items.isNotEmpty()) out += Rail("c:${c.id}", c.name, items.map { poster(SavedItem.of(it)) })
                 }
                 out
@@ -290,6 +315,7 @@ class BrowseScreen(host: MainActivity, private val kind: Kind) : Screen(host), C
         if (item.key == shownKey) return
         shownKey = item.key
         shownItem = item
+        shownArt = Tmdb.artFor(item)?.id?.toString()
         info.isVisible = true
         title.text = Titles.title(item.title)
         val art = Tmdb.artFor(item)

@@ -143,31 +143,28 @@ class MovieActivity : AppCompatActivity(), CardActions {
                 section.items.firstOrNull { it.id.toString() == item.id }?.let { Titles.copiesOf(section.items, it) }.orEmpty()
             }
             if (copies.size < 2) return@launch
-            val box = findViewById<LinearLayout>(R.id.movie_versions)
-            box.removeAllViews()
-            box.addView(TextView(this@MovieActivity).apply {
-                text = "VERSIONS"
-                textSize = 10f
-                letterSpacing = 0.1f
-                typeface = Fonts.bold(this@MovieActivity)
-                setTextColor(getColor(R.color.text_dim))
-                setPadding(0, 0, dp(12), 0)
-            })
-            val pills = ArrayList<TextView>()
-            copies.forEach { m ->
-                val pill = layoutInflater.inflate(R.layout.item_pill, box, false) as TextView
-                pill.text = Titles.versionLabel(m)
-                pill.isSelected = m.id.toString() == item.id
-                pill.setOnClickListener {
-                    item = SavedItem.of(m)
-                    pills.forEach { it.isSelected = it === pill }
-                    renderProgress()
-                    toast("Plays ${Titles.versionLabel(m)}")
-                }
-                pills += pill
-                box.addView(pill)
+            // Start on the copy that was being watched, wherever it was started.
+            copies.firstOrNull { Prefs.progressOf("MOVIE:${it.id}") != null }?.let { if (it.id.toString() != item.id) item = SavedItem.of(it) }
+            renderProgress()
+            val button = findViewById<TextView>(R.id.movie_version)
+            fun label() {
+                val m = copies.firstOrNull { it.id.toString() == item.id } ?: copies.first()
+                button.text = "${Titles.versionLabel(m)}  ▾"
             }
-            box.isVisible = true
+            label()
+            button.isVisible = true
+            button.setOnClickListener {
+                val current = copies.indexOfFirst { it.id.toString() == item.id }.coerceAtLeast(0)
+                androidx.appcompat.app.AlertDialog.Builder(this@MovieActivity)
+                    .setTitle("Which copy to play")
+                    .setSingleChoiceItems(copies.map { Titles.versionLabel(it) }.toTypedArray(), current) { d, which ->
+                        item = SavedItem.of(copies[which])
+                        label()
+                        renderProgress()
+                        d.dismiss()
+                    }
+                    .show()
+            }
         }
     }
 
