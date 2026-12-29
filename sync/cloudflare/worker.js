@@ -327,9 +327,9 @@ async function serveMedia(req, env, url) {
     if (url.pathname === "/tmdb/details" && /^\d+$/.test(id)) return json((await details(env, kind, id)) || { error: "Not found" }, 7 * 24 * HOUR)
     if (url.pathname === "/tmdb/similar" && /^\d+$/.test(id)) return json({ results: await similar(env, kind, id) }, 7 * 24 * HOUR)
     const mood = url.searchParams.get("mood") || ""
-    if (url.pathname === "/tmdb/discover" && MOODS[mood]) return json({ results: await discover(env, kind, mood) }, 12 * HOUR)
+    if (url.pathname === "/tmdb/discover" && Object.hasOwn(MOODS, mood)) return json({ results: await discover(env, kind, mood) }, 12 * HOUR)
     const name = url.searchParams.get("list") || ""
-    if (url.pathname === "/tmdb/list" && LISTS[name]) return json({ results: await list(env, kind, name) }, 6 * HOUR)
+    if (url.pathname === "/tmdb/list" && Object.hasOwn(LISTS, name)) return json({ results: await list(env, kind, name) }, 6 * HOUR)
   } catch (e) {
     if (e && e.message === "key") return json({ error: "key" }, 0, 502)
     return json({ error: "TMDB didn't answer" }, 0, 502)
