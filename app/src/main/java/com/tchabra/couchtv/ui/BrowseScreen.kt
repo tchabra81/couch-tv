@@ -17,6 +17,8 @@ import com.tchabra.couchtv.data.Library
 import com.tchabra.couchtv.data.Movie
 import com.tchabra.couchtv.data.Prefs
 import com.tchabra.couchtv.data.SavedItem
+import com.tchabra.couchtv.data.Titles
+import com.tchabra.couchtv.data.Tmdb
 import com.tchabra.couchtv.data.Show
 import com.tchabra.couchtv.util.friendlyError
 import com.tchabra.couchtv.util.toast
@@ -51,6 +53,10 @@ class BrowseScreen(host: MainActivity, private val kind: Kind) : Screen(host), C
     private var movies: Map<String, Movie> = emptyMap()
     private var shows: Map<String, Show> = emptyMap()
     private var categoryRails: List<Rail> = emptyList()
+    private var smartRails: List<Rail> = emptyList()
+    private var smartJob: Job? = null
+    private var smartTried = false
+    private var shownItem: SavedItem? = null
     private var myListSignature = ""
     private var shownKey: String? = null
     private var detailJob: Job? = null
@@ -72,6 +78,12 @@ class BrowseScreen(host: MainActivity, private val kind: Kind) : Screen(host), C
         list.itemAnimator = null
         list.setItemViewCacheSize(4)
         info.isInvisible = true
+        // Better pictures and details arrive after the first draw.
+        Tmdb.addListener {
+            if (!host.isCurrent(this)) return@addListener
+            shownItem?.let { shownKey = null; describe(it, immediate = true) }
+            if (loaded && !smartTried && Tmdb.enabled) loadSmart()
+        }
     }
 
     override fun onShown() {
@@ -113,6 +125,7 @@ class BrowseScreen(host: MainActivity, private val kind: Kind) : Screen(host), C
             val rails = buildRails() ?: return@launch
             categoryRails = rails
             submit(keepFocus = true)
+            loadSmart()
         }
     }
 
@@ -125,15 +138,16 @@ class BrowseScreen(host: MainActivity, private val kind: Kind) : Screen(host), C
                 val out = ArrayList<Rail>()
                 val visible = Arrange.visible(Kind.MOVIE, s) { it.categoryId }
                 val hideWatched = Prefs.hideWatched(Kind.MOVIE)
-                val latest = visible.asSequence()
+                val latest = Titles.oneEach(visible.asSequence()
                     .filter { !hideWatched || !Prefs.isWatched("MOVIE:${it.id}") }
-                    .sortedByDescending { it.added }.take(40).toList()
+                    .sortedByDescending { it.added }.take(60).toList()).take(40)
                 if (latest.isNotEmpty() && latest.first().added > 0) {
-                    out += Rail("new", "Recently added", latest.map { Card(SavedItem.of(it), CardStyle.POSTER) })
+                    out += Rail("new", "Recently added", latest.map { poster(SavedItem.of(it)) })
                 }
                 Arrange.categories(Kind.MOVIE, s).forEach { c ->
-                    val items = Arrange.sortMovies(s.itemsFor(c.id))
-                    if (items.isNotEmpty()) out += Rail("c:${c.id}", c.name, items.map { Card(SavedItem.of(it), CardStyle.POSTER) })
+                    // One card per movie: the provider's extra copies (4K, other languages) are picked on its page.
+                    val items = Titles.oneEach(Arrange.sortMovies(s.itemsFor(c.id)))
+                    if (items.isNotEmpty()) out += Rail("c:${c.id}", c.name, items.map { poster(SavedItem.of(it)) })
                 }
                 out
             }
@@ -144,14 +158,62 @@ class BrowseScreen(host: MainActivity, private val kind: Kind) : Screen(host), C
                 val out = ArrayList<Rail>()
                 val latest = Arrange.visible(Kind.SERIES, s) { it.categoryId }.sortedByDescending { it.added }.take(40)
                 if (latest.isNotEmpty() && latest.first().added > 0) {
-                    out += Rail("new", "Recently updated", latest.map { Card(SavedItem.of(it), CardStyle.POSTER) })
+                    out += Rail("new", "Recently updated", latest.map { poster(SavedItem.of(it)) })
                 }
                 Arrange.categories(Kind.SERIES, s).forEach { c ->
                     val items = Arrange.sortShows(s.itemsFor(c.id))
-                    if (items.isNotEmpty()) out += Rail("c:${c.id}", c.name, items.map { Card(SavedItem.of(it), CardStyle.POSTER) })
+                    if (items.isNotEmpty()) out += Rail("c:${c.id}", c.name, items.map { poster(SavedItem.of(it)) })
                 }
                 out
             }
+        }
+    }
+
+    private fun poster(item: SavedItem, rank: Int = 0) = Card(item, CardStyle.POSTER, title = Titles.title(item.title), badge = Titles.badge(item.title), rank = rank)
+
+    /** Popular this week (top 10), Because you watched and Top rated: TMDB's lists, limited to what's in the library. */
+    private fun loadSmart() {
+        smartJob?.cancel()
+        if (!Tmdb.enabled) {
+            if (smartRails.isNotEmpty()) {
+                smartRails = emptyList()
+                submit(keepFocus = true)
+            }
+            return
+        }
+        smartTried = true
+        smartJob = host.lifecycleScope.launch {
+            val tk = if (isMovies) "movie" else "tv"
+            val trending = Tmdb.list(tk, "trending")
+            val top = Tmdb.list(tk, "top_rated")
+            val seedItem = Prefs.continueWatching().map { it.item }.firstOrNull { if (isMovies) it.kind == Kind.MOVIE else it.kind == Kind.EPISODE || it.kind == Kind.SERIES }
+                ?.let { if (it.kind == Kind.EPISODE) SavedItem(Kind.SERIES, it.parentId ?: "", it.subtitle ?: it.title, it.image) else it }
+            val seed = seedItem?.let { Tmdb.artFor(it) }
+            val like = seed?.let { Tmdb.similar(tk, it.id) }.orEmpty()
+            val rails = withContext(Dispatchers.Default) {
+                val out = ArrayList<Rail>()
+                if (isMovies) {
+                    val s = Library.movieSection ?: return@withContext out
+                    val visible = Titles.oneEach(Arrange.visible(Kind.MOVIE, s) { it.categoryId })
+                    val find = Tmdb.libraryIndex(visible, { it.name }, { it.tmdb }, { it.year })
+                    fun pick(list: List<Tmdb.Brief>, n: Int) = list.mapNotNull { find(it) }.distinctBy { it.id }.take(n).map { SavedItem.of(it) }
+                    pick(trending, 10).takeIf { it.size >= 3 }?.let { l -> out += Rail("popular", "Popular this week · in your library", l.mapIndexed { i, it -> poster(it, i + 1) }) }
+                    pick(like, 20).filter { it.id != seedItem?.id }.takeIf { it.size >= 3 }?.let { l -> out += Rail("like", "Because you watched ${Titles.title(seedItem!!.title)}", l.map { poster(it) }) }
+                    pick(top, 30).takeIf { it.size >= 3 }?.let { l -> out += Rail("top", "Top rated", l.map { poster(it) }) }
+                } else {
+                    val s = Library.seriesSection ?: return@withContext out
+                    val visible = Arrange.visible(Kind.SERIES, s) { it.categoryId }
+                    val find = Tmdb.libraryIndex(visible, { it.name }, { it.tmdb }, { it.year?.toIntOrNull() ?: 0 })
+                    fun pick(list: List<Tmdb.Brief>, n: Int) = list.mapNotNull { find(it) }.distinctBy { it.id }.take(n).map { SavedItem.of(it) }
+                    pick(trending, 10).takeIf { it.size >= 3 }?.let { l -> out += Rail("popular", "Popular this week · in your library", l.mapIndexed { i, it -> poster(it, i + 1) }) }
+                    pick(like, 20).filter { it.id != seedItem?.id }.takeIf { it.size >= 3 }?.let { l -> out += Rail("like", "Because you watched ${Titles.title(seedItem!!.title)}", l.map { poster(it) }) }
+                    pick(top, 30).takeIf { it.size >= 3 }?.let { l -> out += Rail("top", "Top rated", l.map { poster(it) }) }
+                }
+                out
+            }
+            val changed = rails.joinToString { it.id + it.cards.size } != smartRails.joinToString { it.id + it.cards.size }
+            smartRails = rails
+            if (changed) submit(keepFocus = true)
         }
     }
 
@@ -179,6 +241,7 @@ class BrowseScreen(host: MainActivity, private val kind: Kind) : Screen(host), C
                 state.hide()
                 list.isVisible = true
                 submit(keepFocus = false)
+                loadSmart()
                 rails.firstOrNull()?.cards?.firstOrNull()?.let { describe(it.item, immediate = true) }
                 if (host.isCurrent(this@BrowseScreen) && !host.tabsHaveFocus() && root.findFocus() == null) focusContent()
             } catch (e: CancellationException) {
@@ -194,7 +257,7 @@ class BrowseScreen(host: MainActivity, private val kind: Kind) : Screen(host), C
     private fun myListRail(): Rail? {
         val mine = Prefs.favoritesOf(kind)
         if (mine.isEmpty()) return null
-        return Rail("mine", "My List", mine.map { Card(it, CardStyle.POSTER) })
+        return Rail("mine", "My List", mine.map { poster(it) })
     }
 
     private fun submit(keepFocus: Boolean) {
@@ -211,7 +274,7 @@ class BrowseScreen(host: MainActivity, private val kind: Kind) : Screen(host), C
         val mine = myListRail()
         myListSignature = mine?.cards?.joinToString(",") { it.item.key }.orEmpty()
         val spot = if (keepFocus) adapter.focusedSpot(list) else null
-        val all = listOfNotNull(mine) + categoryRails
+        val all = listOfNotNull(mine) + smartRails + categoryRails
         adapter.submit(all)
         if (spot != null) list.post { adapter.restoreFocus(list, spot, fallbackRow = 0) }
     }
@@ -226,8 +289,10 @@ class BrowseScreen(host: MainActivity, private val kind: Kind) : Screen(host), C
     private fun describe(item: SavedItem, immediate: Boolean = false) {
         if (item.key == shownKey) return
         shownKey = item.key
+        shownItem = item
         info.isVisible = true
-        title.text = item.title
+        title.text = Titles.title(item.title)
+        val art = Tmdb.artFor(item)
         detailJob?.cancel()
         if (isMovies) {
             val m = movies[item.id]
@@ -236,9 +301,9 @@ class BrowseScreen(host: MainActivity, private val kind: Kind) : Screen(host), C
                 showMovieDetails(item, cached)
                 return
             }
-            meta.text = m?.rating?.let { "★ $it" } ?: ""
-            desc.text = ""
-            setBackdrop(null)
+            meta.text = listOfNotNull((art?.year ?: m?.year)?.takeIf { it > 0 }?.toString(), (art?.rating?.toString() ?: m?.rating)?.let { "★ $it" }, Titles.badge(item.title)).joinToString("  ·  ")
+            desc.text = art?.overview.orEmpty()
+            setBackdrop(Tmdb.img(art?.backdrop, "w1280"))
             detailJob = host.lifecycleScope.launch {
                 if (!immediate) delay(450)
                 val d = Details.movieOrNull(item.id) ?: return@launch
@@ -246,16 +311,17 @@ class BrowseScreen(host: MainActivity, private val kind: Kind) : Screen(host), C
             }
         } else {
             val s = shows[item.id]
-            meta.text = listOfNotNull(s?.year, s?.genre, s?.rating?.let { "★ $it" }).joinToString("  ·  ")
-            desc.text = s?.plot.orEmpty()
-            setBackdrop(s?.backdrop ?: s?.cover ?: item.image)
+            meta.text = listOfNotNull(s?.year, s?.genre, (art?.rating?.toString() ?: s?.rating)?.let { "★ $it" }).joinToString("  ·  ")
+            desc.text = art?.overview ?: s?.plot.orEmpty()
+            setBackdrop(Tmdb.img(art?.backdrop, "w1280") ?: s?.backdrop ?: s?.cover ?: item.image)
         }
     }
 
     private fun showMovieDetails(item: SavedItem, d: com.tchabra.couchtv.data.Xtream.MovieDetails) {
-        meta.text = listOfNotNull(d.year, d.genre, d.rating?.let { "★ $it" }).joinToString("  ·  ")
-        desc.text = d.plot.orEmpty()
-        setBackdrop(d.backdrop ?: d.image ?: item.image)
+        val art = Tmdb.artFor(item)
+        meta.text = listOfNotNull(art?.year?.takeIf { it > 0 }?.toString() ?: d.year, d.genre, (art?.rating?.toString() ?: d.rating)?.let { "★ $it" }, Titles.badge(item.title)).joinToString("  ·  ")
+        desc.text = art?.overview ?: d.plot.orEmpty()
+        setBackdrop(Tmdb.img(art?.backdrop, "w1280") ?: d.backdrop ?: d.image ?: item.image)
     }
 
     private fun setBackdrop(url: String?) {
