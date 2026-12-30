@@ -1,0 +1,168 @@
+Performing Streamed Install
+Success
+
+screenshot out/01-start.png
+screenshot out/02-login-filled.png
+screenshot out/03-first-0.png
+screenshot out/04-first-1.png
+screenshot out/05-first-2.png
+screenshot out/06-first-3.png
+screenshot out/07-first-4.png
+screenshot out/08-first-5.png
+screenshot out/09-first-6.png
+screenshot out/10-first-7.png
+screenshot out/11-first-8.png
+screenshot out/12-first-done.png
+screenshot out/13-again0-0.png
+screenshot out/14-again0-1.png
+screenshot out/15-again0-2.png
+screenshot out/16-again0-3.png
+screenshot out/17-again0-4.png
+screenshot out/18-again0-5.png
+screenshot out/19-again1-0.png
+screenshot out/20-again1-1.png
+screenshot out/21-again1-2.png
+screenshot out/22-again1-3.png
+screenshot out/23-again1-4.png
+screenshot out/24-again1-5.png
+screenshot out/25-home.png
+[home] app running: True; crash log: none
+surprise-first: focus on movie_play 'Play'
+screenshot out/26-surprise-first.png
+[surprise-first] app running: True; crash log: none
+surprise-next-0: focus on movie_play 'Play'
+screenshot out/27-surprise-next-0.png
+[surprise-next-0] app running: True; crash log: none
+surprise-next-1: focus on movie_play 'Play'
+screenshot out/28-surprise-next-1.png
+[surprise-next-1] app running: True; crash log: none
+surprise-next-2: focus on movie_play 'Play'
+screenshot out/29-surprise-next-2.png
+[surprise-next-2] app running: True; crash log: none
+surprise-fast: focus on movie_play 'Play'
+screenshot out/30-surprise-fast.png
+[surprise-fast] app running: True; crash log: none
+surprise-done: focus on hero_surprise 'Surprise me'
+screenshot out/31-surprise-done.png
+[surprise-done] app running: True; crash log: none
+goto tab_movies: on tab_movies 'Movies'
+moods: focus on  'Funny'
+screenshot out/32-moods.png
+[moods] app running: True; crash log: none
+mood-0: focus on card ''
+screenshot out/33-mood-0.png
+[mood-0] app running: True; crash log: none
+mood-1: focus on card ''
+screenshot out/34-mood-1.png
+[mood-1] app running: True; crash log: none
+mood-2: focus on  'Edge of your seat'
+screenshot out/35-mood-2.png
+[mood-2] app running: True; crash log: none
+mood-3: focus on  ''
+screenshot out/36-mood-3.png
+[mood-3] app running: True; crash log: none
+mood-4: focus on  ''
+screenshot out/37-mood-4.png
+[mood-4] app running: True; crash log: none
+mood-5: focus on  ''
+screenshot out/38-mood-5.png
+[mood-5] app running: True; crash log: none
+movies-back: focus on tab_movies 'Movies'
+screenshot out/39-movies-back.png
+[movies-back] app running: True; crash log: none
+goto tab_sports: on tab_sports 'Sports'
+sports-scrolled: focus on card ''
+screenshot out/40-sports-scrolled.png
+[sports-scrolled] app running: True; crash log: none
+sports-back: focus on tab_sports 'Sports'
+screenshot out/41-sports-back.png
+[sports-back] app running: True; crash log: none
+goto tab_live: on tab_live 'Live TV'
+live-scrolled: focus on  ''
+screenshot out/42-live-scrolled.png
+[live-scrolled] app running: True; crash log: none
+player-open: focus on nothing focused
+screenshot out/43-player-open.png
+[player-open] app running: True; crash log: none
+player-retry: focus on nothing focused
+screenshot out/44-player-retry.png
+[player-retry] app running: True; crash log: none
+player-held: focus on nothing focused
+screenshot out/45-player-held.png
+[player-held] app running: True; crash log: none
+player-settled: focus on nothing focused
+screenshot out/46-player-settled.png
+[player-settled] app running: True; crash log: none
+player-games: focus on  ''
+screenshot out/47-player-games.png
+[player-games] app running: True; crash log: none
+player-back: focus on  ''
+screenshot out/48-player-back.png
+[player-back] app running: True; crash log: none
+goto tab_movies: on tab_movies 'Movies'
+movie-page: focus on movie_play 'Play'
+screenshot out/49-movie-page.png
+[movie-page] app running: True; crash log: none
+movie-page-back: focus on card ''
+screenshot out/50-movie-page-back.png
+[movie-page-back] app running: True; crash log: none
+goto tab_home: on tab_home 'Home'
+home-down-0: focus on hero_primary 'Play'
+screenshot out/51-home-down-0.png
+[home-down-0] app running: True; crash log: none
+home-down-1: focus on tidy_review 'Review'
+screenshot out/52-home-down-1.png
+[home-down-1] app running: True; crash log: none
+home-down-2: focus on card ''
+screenshot out/53-home-down-2.png
+[home-down-2] app running: True; crash log: none
+home-down-3: focus on card ''
+screenshot out/54-home-down-3.png
+[home-down-3] app running: True; crash log: none
+home-down-4: focus on card ''
+screenshot out/55-home-down-4.png
+[home-down-4] app running: True; crash log: none
+home-down-5: focus on card ''
+screenshot out/56-home-down-5.png
+[home-down-5] app running: True; crash log: none
+home-back-up: focus on tab_home 'Home'
+screenshot out/57-home-back-up.png
+[home-back-up] app running: True; crash log: none
+12-30 04:46:51.789  2448  2541 D TVNotifService.RecMgr: Skipped update channel for package: com.android.tv
+12-30 04:46:51.871  2448  2541 D TVNotifService.RecMgr: Skipped update channel for package: com.android.tv.settings
+12-30 04:46:51.885  2448  2541 D TVNotifService.RecMgr: Skipped update channel for package: com.google.android.tungsten.setupwraith
+12-30 04:46:51.889  2448  2541 D TVNotifService.RecMgr: Skipped update channel for package: com.google.android.tvlauncher
+12-30 04:46:51.904  2448  2541 D TVNotifService.RecMgr: Skipped update channel for package: com.google.android.gms
+12-30 04:46:51.960  2448  2541 D TVNotifService.RecMgr: Skipped update channel for package: com.google.android.gsf
+12-30 04:46:51.980  2448  2541 D TVNotifService.RecMgr: Skipped update channel for package: com.android.systemui
+12-30 04:46:51.987  2448  2541 D TVNotifService.RecMgr: Skipped update channel for package: com.google.android.inputmethod.latin
+12-30 04:46:51.996  2448  2541 D TVNotifService.RecMgr: Skipped update channel for package: com.tchabra.couchtv
+12-30 04:46:52.983  1851  1892 I ActivityManager: Displayed com.tchabra.couchtv/.ui.LoginActivity: +557ms (total +785ms)
+12-30 04:46:54.068  2075  3769 I OpenGLRenderer: Davey! duration=824ms; Flags=0, IntendedVsync=63243768387, Vsync=63343768383, OldestInputEvent=9223372036854775807, NewestInputEvent=0, HandleInputStart=63351332960, AnimationStart=63351375100, PerformTraversalsStart=63351407320, DrawStart=63426538500, SyncQueued=63433787650, SyncStart=63434362060, IssueDrawCommandsStart=63434511990, SwapBuffers=63864662540, FrameCompleted=64068755390, DequeueBufferDuration=49000, QueueBufferDuration=279000, 
+12-30 04:47:33.738  1851  1892 I ActivityManager: Displayed com.tchabra.couchtv/.ui.MainActivity: +286ms
+12-30 04:47:48.090  3733  5344 I CouchTV : moods ready in 2000 ms for 60030 movies
+12-30 04:48:17.996  5393  5435 I OpenGLRenderer: Davey! duration=1182ms; Flags=0, IntendedVsync=146812989817, Vsync=147079656473, OldestInputEvent=9223372036854775807, NewestInputEvent=0, HandleInputStart=147081486540, AnimationStart=147081537040, PerformTraversalsStart=147081696730, DrawStart=147082473070, SyncQueued=147095583160, SyncStart=147096200550, IssueDrawCommandsStart=147096374620, SwapBuffers=147818005040, FrameCompleted=147996594140, DequeueBufferDuration=48000, QueueBufferDuration=568000, 
+12-30 04:48:18.045  1851  1892 I ActivityManager: Displayed com.tchabra.couchtv/.ui.MainActivity: +1s636ms
+12-30 04:48:21.700  5393  5491 I CouchTV : moods ready in 1649 ms for 60030 movies
+12-30 04:48:27.248  5510  5547 I OpenGLRenderer: Davey! duration=1132ms; Flags=0, IntendedVsync=156114864309, Vsync=156381530965, OldestInputEvent=9223372036854775807, NewestInputEvent=0, HandleInputStart=156388056440, AnimationStart=156388087640, PerformTraversalsStart=156388262310, DrawStart=156388978390, SyncQueued=156391161210, SyncStart=156391685990, IssueDrawCommandsStart=156391811090, SwapBuffers=157117257000, FrameCompleted=157248065420, DequeueBufferDuration=63000, QueueBufferDuration=708000, 
+12-30 04:48:27.328  1851  1892 I ActivityManager: Displayed com.tchabra.couchtv/.ui.MainActivity: +1s611ms
+12-30 04:48:30.980  5510  5600 I CouchTV : moods ready in 1797 ms for 60030 movies
+12-30 04:49:12.980  5510  5510 I CouchTV : surprise ready in 2 ms
+12-30 04:49:13.203  1851  1892 I ActivityManager: Displayed com.tchabra.couchtv/.ui.SurpriseActivity: +245ms
+12-30 04:49:15.402  5510  5510 I CouchTV : surprise ready in 2 ms
+12-30 04:49:20.881  5510  5510 I CouchTV : surprise ready in 1 ms
+12-30 04:49:26.360  5510  5510 I CouchTV : surprise ready in 2 ms
+12-30 04:49:31.835  5510  5510 I CouchTV : surprise ready in 1 ms
+12-30 04:49:32.464  5510  5510 I CouchTV : surprise ready in 1 ms
+12-30 04:49:33.081  5510  5510 I CouchTV : surprise ready in 2 ms
+12-30 04:49:33.723  5510  5510 I CouchTV : surprise ready in 2 ms
+12-30 04:49:34.368  5510  5510 I CouchTV : surprise ready in 2 ms
+12-30 04:49:50.609  5510  5600 I CouchTV : moods ready in 817 ms for 60030 movies
+12-30 04:50:06.029  5510  5510 I CouchTV : mood funny in 1 ms
+12-30 04:50:09.762  5510  5510 I CouchTV : mood edge in 0 ms
+12-30 04:50:17.391  1851  1892 I ActivityManager: Displayed com.tchabra.couchtv/.ui.ArrangeActivity: +190ms
+12-30 04:51:11.548  1851  1892 I ActivityManager: Displayed com.tchabra.couchtv/.ui.PlayerActivity: +383ms
+12-30 04:52:01.385  1851  1892 I ActivityManager: Displayed com.tchabra.couchtv/.ui.MovieActivity: +150ms
+12-30 04:52:08.445  2448  2541 D TVNotifService.RecMgr: Skipped update channel for package: com.android.tv
+12-30 04:52:23.329  5510  5600 I CouchTV : moods ready in 1083 ms for 60030 movies
+[end] app running: True; crash log: none
