@@ -58,7 +58,7 @@ object Arrange {
 
     /** Movies in the profile's chosen order, without watched ones if they're hidden. */
     fun sortMovies(list: List<Movie>): List<Movie> {
-        val filtered = if (Prefs.hideWatched(Kind.MOVIE)) list.filter { !Prefs.isWatched("MOVIE:${it.id}") } else list
+        val filtered = if (Prefs.hideWatched(Kind.MOVIE)) Prefs.watchedMovieIds().let { seen -> list.filter { it.id !in seen } } else list
         return when (Prefs.sortMode(Kind.MOVIE)) {
             "az" -> filtered.sortedBy { it.name.lowercase() }
             "rating" -> filtered.sortedByDescending { ratingOf(it.rating) }

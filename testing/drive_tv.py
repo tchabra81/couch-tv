@@ -122,6 +122,30 @@ def launch():
     time.sleep(6)
 
 
+def slow(seconds):
+    import urllib.request
+    urllib.request.urlopen(f"http://127.0.0.1:8000/test/slow?s={seconds}").read()
+
+
+def startup():
+    """Home while the lists are still coming in, then opened again with them already on the TV."""
+    for i in range(9):
+        time.sleep(0.8)
+        shot(f"first-{i}")
+    time.sleep(20)
+    shot("first-done")
+    slow(0)
+    time.sleep(12)
+    for again in range(2):
+        adb("shell", "am", "force-stop", PKG)
+        time.sleep(1)
+        adb("shell", "am", "start", "-n", f"{PKG}/.ui.MainActivity")
+        for i in range(6):
+            shot(f"again{again}-{i}")
+            time.sleep(0.3)
+        time.sleep(3 if again == 0 else 20)
+
+
 log(adb("install", "-r", APK, timeout=180).stdout)
 adb("logcat", "-c")
 adb("logcat", "-c", "-b", "crash")
@@ -134,7 +158,11 @@ if center("login_server"):
     type_into("login_username", "test")
     type_into("login_password", "test")
     shot("login-filled")
+    if ONLY == "startup":
+        slow(9)
     tap("login_button")
+    if ONLY == "startup":
+        startup()
     time.sleep(15)
 shot("home")
 check("home")
@@ -224,6 +252,35 @@ def seasons():
     log("pills: " + season_shown())
     remote("seasons-exit", "BACK", wait=2)
 
+
+if ONLY == "startup":
+    remote("surprise-first", *(["DPAD_RIGHT"] * 2 + ["DPAD_CENTER"]), wait=0.4)
+    for i in range(3):
+        remote(f"surprise-next-{i}", "MEDIA_FAST_FORWARD", wait=0.4)
+        time.sleep(3)
+    remote("surprise-fast", *["MEDIA_FAST_FORWARD"] * 5, wait=1)
+    remote("surprise-done", "BACK", wait=1)
+    goto_tab("tab_movies", wait=8)
+    remote("moods", "DPAD_DOWN", "DPAD_UP", wait=1)
+    for _ in range(9):
+        if "Funny" in focused():
+            break
+        key("DPAD_LEFT")
+    remote("mood-0", "DPAD_CENTER", wait=0.4)
+    for i in range(1, 6):
+        remote(f"mood-{i}", "DPAD_UP", "DPAD_RIGHT", "DPAD_CENTER", wait=0.4)
+    remote("movies-back", "BACK", "BACK", wait=2)
+    goto_tab("tab_home", wait=2)
+    for i in range(6):
+        remote(f"home-down-{i}", "DPAD_DOWN", wait=0.8)
+    text = adb("logcat", "-d").stdout
+    with open(f"{OUT}/logcat.txt", "w") as f:
+        f.write(text)
+    for line in text.splitlines():
+        if " CouchTV " in line or "Displayed com.tchabra" in line or "Skipped" in line or "Davey" in line:
+            log(line)
+    check("end")
+    sys.exit(0)
 
 if ONLY == "seasons":
     key("KEYCODE_DPAD_DOWN")

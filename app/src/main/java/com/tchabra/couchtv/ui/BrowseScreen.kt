@@ -24,6 +24,7 @@ import com.tchabra.couchtv.data.Show
 import com.tchabra.couchtv.util.dp
 import com.tchabra.couchtv.util.friendlyError
 import com.tchabra.couchtv.util.toast
+import kotlinx.coroutines.async
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -188,7 +189,7 @@ class BrowseScreen(host: MainActivity, private val kind: Kind) : Screen(host), C
                 val visible = Arrange.visible(Kind.MOVIE, s) { it.categoryId }
                 val hideWatched = Prefs.hideWatched(Kind.MOVIE)
                 // Watched in any copy counts as watched.
-                val watchedKeys = if (hideWatched) s.items.filter { Prefs.isWatched("MOVIE:${it.id}") }.map { Titles.movieKey(it) }.toHashSet() else emptySet()
+                val watchedKeys = if (hideWatched) Prefs.watchedMovieIds().let { seen -> s.items.filter { it.id in seen }.map { Titles.movieKey(it) }.toHashSet() } else emptySet()
                 fun unwatched(list: List<Movie>) = if (watchedKeys.isEmpty()) list else list.filter { Titles.movieKey(it) !in watchedKeys }
                 val latest = unwatched(Titles.oneEach(visible.sortedByDescending { it.added }.take(80))).take(40)
                 if (latest.isNotEmpty() && latest.first().added > 0) {
@@ -246,8 +247,10 @@ class BrowseScreen(host: MainActivity, private val kind: Kind) : Screen(host), C
             return
         }
         val m = Moods.ALL.firstOrNull { it.id == id } ?: return
+        val began = android.os.SystemClock.elapsedRealtime()
         moodJob = host.lifecycleScope.launch {
             val rail = moodRailFor(m)
+            android.util.Log.i("CouchTV", "mood $id in ${android.os.SystemClock.elapsedRealtime() - began} ms")
             if (mood != id) return@launch
             // Only move the remote if it's still on the moods: they may have gone on to something else meanwhile.
             val follow = host.isCurrent(this@BrowseScreen) && moodsBox.hasFocus()
@@ -307,12 +310,14 @@ class BrowseScreen(host: MainActivity, private val kind: Kind) : Screen(host), C
         smartTried = true
         smartJob = host.lifecycleScope.launch {
             val tk = if (isMovies) "movie" else "tv"
-            val trending = Tmdb.list(tk, "trending")
-            val top = Tmdb.list(tk, "top_rated")
+            val trendingLater = async { Tmdb.list(tk, "trending") }
+            val topLater = async { Tmdb.list(tk, "top_rated") }
             val seedItem = Prefs.continueWatching().map { it.item }.firstOrNull { if (isMovies) it.kind == Kind.MOVIE else it.kind == Kind.EPISODE || it.kind == Kind.SERIES }
                 ?.let { if (it.kind == Kind.EPISODE) SavedItem(Kind.SERIES, it.parentId ?: "", it.subtitle ?: it.title, it.image) else it }
             val seed = seedItem?.let { Tmdb.artFor(it) }
             val like = seed?.let { Tmdb.similar(tk, it.id) }.orEmpty()
+            val trending = trendingLater.await()
+            val top = topLater.await()
             val rails = withContext(Dispatchers.Default) {
                 val out = ArrayList<Rail>()
                 if (isMovies) {
@@ -365,6 +370,7 @@ class BrowseScreen(host: MainActivity, private val kind: Kind) : Screen(host), C
                 list.isVisible = true
                 submit(keepFocus = false)
                 loadSmart()
+                if (isMovies) Library.movieSection?.let { Moods.warm(it) }
                 rails.firstOrNull()?.cards?.firstOrNull()?.let { describe(it.item, immediate = true) }
                 if (host.isCurrent(this@BrowseScreen) && !host.tabsHaveFocus() && root.findFocus() == null) focusContent()
             } catch (e: CancellationException) {

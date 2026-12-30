@@ -5,6 +5,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
 
 /** In-memory copy of the provider's channel, movie and show lists. */
 object Library {
@@ -56,6 +58,42 @@ object Library {
             val loaded = withContext(Dispatchers.IO) { Xtream.loadSeries(ctx.applicationContext, account(), force) }
             seriesSection = loaded
             loaded
+        }
+    }
+
+    // ---- Home's newest movies and shows, kept so Home draws straight away while the lists load ----
+
+    private fun homeFile(ctx: Context): java.io.File? {
+        val a = Prefs.account ?: return null
+        val tag = Integer.toHexString((a.server + "|" + a.username + "|" + Prefs.currentProfile().id).hashCode())
+        // Next to the lists themselves, so signing out or refreshing clears it too.
+        return java.io.File(java.io.File(ctx.cacheDir, "xtream").apply { mkdirs() }, "home_$tag.json")
+    }
+
+    /** The newest movies and shows as they were last time, or null. */
+    fun homeSnapshot(ctx: Context): Pair<List<Movie>, List<Show>>? = try {
+        homeFile(ctx)?.takeIf { it.exists() }?.let { f ->
+            val o = JSONObject(f.readText())
+            fun <T> each(name: String, make: (JSONObject) -> T): List<T> = o.getJSONArray(name).let { a -> (0 until a.length()).map { make(a.getJSONObject(it)) } }
+            fun JSONObject.text(k: String) = optString(k).ifBlank { null }
+            each("m") { Movie(it.getInt("i"), it.getString("n"), it.text("p"), it.optString("c"), it.optString("e", "mp4"), it.text("r"), it.optLong("a"), it.optInt("y"), it.text("t")) } to
+                each("s") { Show(it.getInt("i"), it.getString("n"), it.text("p"), it.optString("c"), it.text("r"), it.optLong("a"), it.text("d"), it.text("g"), it.text("y"), it.text("b"), it.text("t")) }
+        }
+    } catch (e: Exception) {
+        null
+    }
+
+    fun saveHomeSnapshot(ctx: Context, movies: List<Movie>, shows: List<Show>) {
+        try {
+            val f = homeFile(ctx) ?: return
+            val o = JSONObject()
+            o.put("m", JSONArray(movies.map { JSONObject().put("i", it.id).put("n", it.name).put("p", it.icon).put("c", it.categoryId).put("e", it.ext).put("r", it.rating).put("a", it.added).put("y", it.year).put("t", it.tmdb) }))
+            o.put("s", JSONArray(shows.map { JSONObject().put("i", it.id).put("n", it.name).put("p", it.cover).put("c", it.categoryId).put("r", it.rating).put("a", it.added).put("d", it.plot).put("g", it.genre).put("y", it.year).put("b", it.backdrop).put("t", it.tmdb) }))
+            val tmp = java.io.File(f.path + ".tmp")
+            tmp.writeText(o.toString())
+            tmp.renameTo(f)
+        } catch (e: Exception) {
+            // Only a head start for next time.
         }
     }
 

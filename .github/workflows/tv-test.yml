@@ -8,7 +8,7 @@ on:
         type: boolean
         default: false
       only:
-        description: "Run just one part (seasons), or leave empty for everything"
+        description: "Run just one part (seasons, startup), or leave empty for everything"
         type: string
         default: ""
 
@@ -39,6 +39,8 @@ jobs:
           ./gradlew assembleRelease --no-daemon --console=plain
           cp app/build/outputs/apk/release/app-release.apk CouchTV.apk
       - name: Start the pretend provider
+        env:
+          MOVIES: ${{ inputs.only == 'startup' && '60000' || '3000' }}
         run: nohup python3 testing/mock_xtream.py 8000 10.0.2.2 > mock.log 2>&1 &
       - name: Enable KVM
         run: |

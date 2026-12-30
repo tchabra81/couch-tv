@@ -5,6 +5,7 @@ including the messy bits: blank ratings, missing dates, odd category ids.
 """
 import base64
 import json
+import os
 import random
 import sys
 import time
@@ -47,7 +48,7 @@ vod_cats = [(str(100 + i), n) for i, n in enumerate(["NEW RELEASES", "4K MOVIES"
                                                       "SPORTS MOVIES", "STAND UP", "CHRISTMAS", "OSCAR WINNERS", "TOP 100", "MARVEL", "DC"])]
 words = ["Last", "Night", "City", "Gold", "Storm", "Run", "Shadow", "Blue", "Iron", "Silent", "River", "Fire", "Dark", "Lost", "Road", "Edge", "Heart", "Wild"]
 movies = []
-for i in range(3000):
+for i in range(int(os.environ.get("MOVIES") or 3000)):
     year = rnd.randint(1960, 2026)
     title = f"{rnd.choice(words)} {rnd.choice(words)}"
     name = f"{title} ({year})" if i % 3 else (f"EN - {title}" if i % 2 else title)
@@ -94,8 +95,13 @@ def b64(s):
     return base64.b64encode(s.encode()).decode()
 
 
+slow = 0  # seconds the big lists take, set by the test through /test/slow?s=
+
+
 def answer(q):
     action = q.get("action", [None])[0]
+    if slow and action in ("get_vod_streams", "get_series"):
+        time.sleep(slow)
     if action is None:
         return {"user_info": {"username": "test", "password": "test", "auth": 1, "status": "Active", "exp_date": str(now + 40 * 86400),
                               "is_trial": "0", "active_cons": "0", "max_connections": "1"}, "server_info": {"url": HOST, "port": str(PORT)}}
@@ -193,6 +199,10 @@ class Handler(BaseHTTPRequestHandler):
         u = urlparse(self.path)
         if u.path == "/":
             return self.reply({"ok": True, "service": "couch-tv-sync", "v": 2, "sync": False, "tmdb": True})
+        if u.path == "/test/slow":
+            global slow
+            slow = float(parse_qs(u.query).get("s", ["0"])[0])
+            return self.reply({"slow": slow})
         if u.path == "/trailer":
             return self.reply(TRAILER, "text/html")
         if u.path.startswith("/tmdb/"):

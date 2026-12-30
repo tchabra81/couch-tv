@@ -35,9 +35,33 @@ object Titles {
     private val WORDLIKE = setOf("IT", "IN", "NO", "AL", "MAX", "TOP", "NEW", "VIP", "UP", "ATV")
     private val THIS_YEAR = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
 
+    // This runs on every title in the library (100,000 on some providers), so each pattern is only tried on
+    // names that could match it: a pattern costs far more than a look at a few letters.
+    private val SPACES = Regex("\\s+")
+    private val YEAR_ONLY = Regex("^\\s*(19|20)\\d\\d\\s*$")
+    private val NOTE_SPLIT = Regex("[\\s,/+-]+")
+    private val END_MARKS = Regex("\\s+[-–|:]+\\s*$")
+    private val START_MARKS = Regex("^[\\s\\-–|:]+")
+    private val IT_TITLES = WORDLIKE.associateWith { Regex("^\\s*${it}\\s*:\\s*(Chapter|Welcome)", RegexOption.IGNORE_CASE) }
+    private const val PREFIX_ENDS = "-–—:|•])┃】"
+    private const val TAIL_ENDS = "KDRVCPIS0"
+
+    private fun oneSpace(s: String): String {
+        for (i in s.indices) {
+            val c = s[i]
+            if (c.code in 9..13 || (c == ' ' && i + 1 < s.length && s[i + 1] == ' ')) return SPACES.replace(s, " ")
+        }
+        return s
+    }
+
+    private fun mayHavePrefix(s: String): Boolean {
+        for (i in 1 until minOf(s.length, 18)) if (s[i] in PREFIX_ENDS) return true
+        return false
+    }
+
     fun clean(raw: String): Clean {
         cache[raw]?.let { return it }
-        var s = raw.replace(Regex("\\s+"), " ").trim()
+        var s = oneSpace(raw).trim()
         var quality: Quality? = null
         var hdr = false
         var lang: String? = null
@@ -52,31 +76,35 @@ object Titles {
             if (t == "HDR" || t == "HDR10" || t == "DV") hdr = true
         }
         for (i in 0 until 3) {
+            if (!mayHavePrefix(s)) break
             val m = PREFIX.find(s) ?: break
             val tag = m.groupValues[1].uppercase()
             if (m.range.first != 0 || tag !in TAGS || m.value.length >= s.length) break
             // Word-like tags only count in capitals: "IT - ..." is Italian, "It: ..." and "Up - ..." are titles.
             if (tag in WORDLIKE && m.groupValues[1] != tag) break
             // "IT: Chapter Two" is a title, not an Italian tag.
-            if (tag in WORDLIKE && Regex("^\\s*${tag}\\s*:\\s*(Chapter|Welcome)", RegexOption.IGNORE_CASE).containsMatchIn(s)) break
+            if (tag in WORDLIKE && IT_TITLES.getValue(tag).containsMatchIn(s)) break
             note(tag)
             s = s.substring(m.value.length)
         }
-        s = BRACKETS.replace(s) { m ->
+        if (s.any { it == '(' || it == '[' || it == '【' }) s = BRACKETS.replace(s) { m ->
             val inner = m.groupValues[1]
-            if (Regex("^\\s*(19|20)\\d\\d\\s*$").matches(inner)) return@replace m.value
-            val words = inner.uppercase().split(Regex("[\\s,/+-]+")).filter { it.isNotEmpty() }
+            if (YEAR_ONLY.matches(inner)) return@replace m.value
+            val words = inner.uppercase().split(NOTE_SPLIT).filter { it.isNotEmpty() }
             if (words.isEmpty() || !words.all { it in TAGS || NOTE_WORDS.matches(it) }) return@replace m.value
             words.forEach { note(it) }
             " "
         }
         for (i in 0 until 4) {
+            val last = s.trimEnd().lastOrNull() ?: break
+            if (last.uppercaseChar() !in TAIL_ENDS) break
             val m = TAIL.find(s) ?: break
             note(m.groupValues[1])
             s = s.substring(0, m.range.first)
         }
         var year = 0
-        YEAR_END.find(s)?.let { m ->
+        val end = s.trimEnd().lastOrNull()
+        if (end != null && (end in '0'..'9' || end == ')' || end == ']')) YEAR_END.find(s)?.let { m ->
             val y = m.groupValues[1].toInt()
             // A year in brackets is the release year; a bare one only when it isn't in the future ("Blade Runner 2049" keeps its 2049).
             val bracketed = m.value.trim().startsWith("(") || m.value.trim().startsWith("[")
@@ -85,7 +113,9 @@ object Titles {
                 s = s.substring(0, m.range.first)
             }
         }
-        s = s.replace(Regex("\\s+[-–|:]+\\s*$"), "").replace(Regex("^[\\s\\-–|:]+"), "").replace(Regex("\\s+"), " ").trim()
+        s.trimEnd().lastOrNull()?.let { if (it == '-' || it == '–' || it == '|' || it == ':') s = END_MARKS.replace(s, "") }
+        s.trimStart().firstOrNull()?.let { if (it == '-' || it == '–' || it == '|' || it == ':') s = START_MARKS.replace(s, "") }
+        s = oneSpace(s).trim()
         val out = Clean(s.ifEmpty { raw.trim() }, year, quality, hdr, lang)
         if (cache.size > 200_000) cache.clear()
         cache[raw] = out
@@ -108,7 +138,17 @@ object Titles {
     private fun fold(s: String): String = MARKS.replace(Normalizer.normalize(s.lowercase(), Normalizer.Form.NFKD), "").replace("&", " and ")
 
     /** "The Dark Knight!" and "the-dark-knight" both give "thedarkknight". */
-    fun norm(s: String): String = NON_ALNUM.replace(fold(s), "")
+    fun norm(s: String): String {
+        val out = StringBuilder(s.length + 4)
+        for (c in s) when {
+            c in 'a'..'z' || c in '0'..'9' -> out.append(c)
+            c in 'A'..'Z' -> out.append(c + 32)
+            c == '&' -> out.append("and")
+            // Accents and other alphabets take the slower, thorough way.
+            c.code > 127 -> return NON_ALNUM.replace(fold(s), "")
+        }
+        return out.toString()
+    }
 
     fun titleKey(title: String, year: Int) = "${norm(title)}|$year"
 
@@ -122,9 +162,9 @@ object Titles {
         return (if (c.lang == null || c.lang == "EN") 10 else 0) + qRank(c.quality)
     }
 
-    fun movieKey(m: Movie): String {
+    fun movieKey(m: Movie): String = m.key ?: run {
         val c = clean(m.name)
-        return titleKey(c.title, if (c.year > 0) c.year else m.year)
+        titleKey(c.title, if (c.year > 0) c.year else m.year).also { m.key = it }
     }
 
     private var indexedList: List<Movie>? = null

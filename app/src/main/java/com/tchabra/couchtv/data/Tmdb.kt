@@ -191,12 +191,12 @@ object Tmdb {
 
     fun artFor(item: SavedItem): Brief? = artFor(lookupOf(item))
 
-    /** What's already known about a title, without asking for it. For going through the whole library. */
-    fun cachedArt(l: Lookup): Brief? {
-        if (!enabled) return null
-        val k = keyOf(l)
-        if (picks().opt(k) == 0) return null
-        return art[k]?.v
+    /** What's already known about a movie, without asking for it. For going through the whole library. */
+    fun cachedArt(m: Movie): Brief? {
+        if (!enabled || art.isEmpty()) return null
+        val k = "movie|${Titles.movieKey(m)}"
+        val v = art[k]?.v ?: return null
+        return if (picks().opt(k) == 0) null else v
     }
 
     private fun scheduleFlush() {
@@ -263,20 +263,43 @@ object Tmdb {
 
     // ---- details and lists, kept in files ----
 
-    private suspend fun getJson(path: String, keepMs: Long): JSONObject? = withContext(Dispatchers.IO) {
-        val f = File(dir, path.replace(Regex("[^A-Za-z0-9]+"), "_") + ".json")
-        val stored = if (f.exists()) try { JSONObject(f.readText()) } catch (e: Exception) { null } else null
-        if (stored != null && System.currentTimeMillis() - f.lastModified() < keepMs) return@withContext stored
-        try {
-            Xtream.http.newCall(Request.Builder().url(BASE + path).build()).execute().use { res ->
-                if (!res.isSuccessful) return@use stored
-                val o = JSONObject(res.body?.string().orEmpty())
-                f.writeText(o.toString())
-                o
-            }
-        } catch (e: Exception) {
-            stored
+    private fun fileFor(path: String) = File(dir, path.replace(Regex("[^A-Za-z0-9]+"), "_") + ".json")
+
+    private fun readStored(f: File): JSONObject? = if (f.exists()) try { JSONObject(f.readText()) } catch (e: Exception) { null } else null
+
+    private val fetching = ConcurrentHashMap.newKeySet<String>()
+
+    private fun fetch(path: String, f: File): JSONObject? = try {
+        Xtream.http.newCall(Request.Builder().url(BASE + path).build()).execute().use { res ->
+            if (!res.isSuccessful) return@use null
+            val o = JSONObject(res.body?.string().orEmpty())
+            // Whole or not at all: it may be read while it's being written.
+            val tmp = File.createTempFile("get", ".tmp", dir)
+            tmp.writeText(o.toString())
+            if (!tmp.renameTo(f)) tmp.delete()
+            o
         }
+    } catch (e: Exception) {
+        null
+    }
+
+    /**
+     * What's stored is used right away, and refreshed for next time once it's older than [keepMs]: waiting on the
+     * network is only for the very first time. [wait] false never waits, even then.
+     */
+    private suspend fun getJson(path: String, keepMs: Long, wait: Boolean = true): JSONObject? = withContext(Dispatchers.IO) {
+        val f = fileFor(path)
+        val stored = readStored(f)
+        if (stored != null && System.currentTimeMillis() - f.lastModified() < keepMs) return@withContext stored
+        if (stored == null && wait) return@withContext fetch(path, f)
+        if (fetching.add(path)) scope.launch {
+            try {
+                fetch(path, f)
+            } finally {
+                fetching.remove(path)
+            }
+        }
+        stored
     }
 
     suspend fun details(kind: String, id: Int): Details? {
@@ -291,12 +314,12 @@ object Tmdb {
 
     private fun briefs(o: JSONObject?): List<Brief> = o?.optJSONArray("results")?.let { a -> (0 until a.length()).mapNotNull { briefFrom(a.optJSONObject(it)) } } ?: emptyList()
 
-    suspend fun list(kind: String, name: String): List<Brief> =
-        if (!enabled) emptyList() else briefs(getJson("/tmdb/list?kind=$kind&list=$name", if (name == "trending") 12 * 3600_000L else 3 * DAY))
+    suspend fun list(kind: String, name: String, wait: Boolean = true): List<Brief> =
+        if (!enabled) emptyList() else briefs(getJson("/tmdb/list?kind=$kind&list=$name", if (name == "trending") 12 * 3600_000L else 3 * DAY, wait))
 
     /** Popular titles for a mood ("funny", "scary"...); empty with an older service that doesn't know moods. */
-    suspend fun discover(kind: String, mood: String): List<Brief> =
-        if (!enabled) emptyList() else briefs(getJson("/tmdb/discover?kind=$kind&mood=$mood", 12 * 3600_000L))
+    suspend fun discover(kind: String, mood: String, wait: Boolean = true): List<Brief> =
+        if (!enabled) emptyList() else briefs(getJson("/tmdb/discover?kind=$kind&mood=$mood", 3 * DAY, wait))
 
     suspend fun similar(kind: String, id: Int): List<Brief> = if (!enabled) emptyList() else briefs(getJson("/tmdb/similar?kind=$kind&id=$id", 14 * DAY))
 

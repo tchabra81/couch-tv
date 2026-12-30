@@ -35,7 +35,10 @@ data class Movie(
     val added: Long = 0L,
     val year: Int = 0,
     val tmdb: String? = null
-)
+) {
+    /** [Titles.movieKey], kept once worked out. */
+    @Volatile var key: String? = null
+}
 
 data class Show(
     val id: Int,

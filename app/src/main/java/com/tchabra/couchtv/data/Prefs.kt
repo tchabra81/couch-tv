@@ -276,6 +276,13 @@ object Prefs {
 
     fun isWatched(key: String): Boolean = sp.getStringSet(pk(KEY_WATCHED), null)?.contains(key) == true
 
+    /** Ids of watched movies: for going through the whole library without building a key for each one. */
+    fun watchedMovieIds(): Set<Int> = movieIds(sp.getStringSet(pk(KEY_WATCHED), null) ?: emptySet())
+
+    /** The movie ids among keys such as "MOVIE:123". */
+    fun movieIds(keys: Collection<String>): Set<Int> =
+        keys.mapNotNullTo(HashSet()) { if (it.startsWith("MOVIE:")) it.substring(6).toIntOrNull() else null }
+
     fun markWatched(key: String) {
         val set = HashSet(sp.getStringSet(pk(KEY_WATCHED), null) ?: emptySet())
         if (set.add(key)) {

@@ -1,5 +1,6 @@
 package com.tchabra.couchtv.ui
 
+import com.tchabra.couchtv.data.Moods
 import com.tchabra.couchtv.data.Teams
 import com.tchabra.couchtv.data.Tidy
 import com.tchabra.couchtv.data.Titles
@@ -143,6 +144,47 @@ class HomeScreen(host: MainActivity) : Screen(host), CardActions, GameAdapter.Li
         surprise.onFocusChangeListener = toTop
         surprise.setOnClickListener { SurpriseActivity.open(host) }
         hero.isVisible = false
+        Library.homeSnapshot(host)?.let { (m, s) ->
+            latestMovies = m
+            latestShows = s
+        }
+    }
+
+    /** The movie and show lists are on their way. */
+    private var loadingLibrary = false
+
+    /**
+     * Keeps the top of Home clear. The rows tuck in under the big picture at the top; without one they'd slide up
+     * under the menu. While the library loads the picture's place is kept, so nothing jumps when it arrives.
+     */
+    private fun placeRails() {
+        if (!hero.isVisible) hero.visibility = if (loadingLibrary) View.INVISIBLE else View.GONE
+        val top = host.dp(if (hero.visibility == View.GONE) 76 else -70)
+        (railsBox.layoutParams as ViewGroup.MarginLayoutParams).let {
+            if (it.topMargin != top) {
+                it.topMargin = top
+                railsBox.layoutParams = it
+            }
+        }
+        val box = root.findViewById<View>(R.id.state)
+        // The loading message shares the screen with rows that are already there: it stays above them.
+        val height = if (railsBox.childCount > 0) host.dp(330) else ViewGroup.LayoutParams.MATCH_PARENT
+        if (box.layoutParams.height != height) box.layoutParams = box.layoutParams.also { it.height = height }
+    }
+
+    private fun showState() {
+        placeRails()
+        val rows = railsBox.childCount > 0
+        when {
+            hero.isVisible -> state.hide()
+            loadingLibrary -> state.loading("Loading your library…")
+            rows -> state.hide()
+            libraryFailed -> state.error("Couldn't load movies and shows.") {
+                load()
+                refresh()
+            }
+            else -> state.message("Nothing here yet. Open Live TV to start watching.")
+        }
     }
 
     // Better pictures arrive after the first draw: redraw the top once the shown title's picture changes.
@@ -170,8 +212,9 @@ class HomeScreen(host: MainActivity) : Screen(host), CardActions, GameAdapter.Li
             arrangeSeen = Prefs.arrangeVersion
             load()
         }
-        refresh()
+        // Started first, so the screen knows it's loading rather than empty.
         if (!libraryLoaded && loadJob?.isActive != true) load()
+        refresh()
         startGames()
     }
 
@@ -241,6 +284,7 @@ class HomeScreen(host: MainActivity) : Screen(host), CardActions, GameAdapter.Li
         showGames(games)
         // A followed team playing now leads Home.
         renderHero(Prefs.continueWatching())
+        showState()
         teamAdapter.notifyItemRangeChanged(0, teamAdapter.itemCount)
     }
 
@@ -271,7 +315,7 @@ class HomeScreen(host: MainActivity) : Screen(host), CardActions, GameAdapter.Li
         teamAdapter.submit(statuses)
         if (teamAdapter.itemCount > 0 && teamsRow.parent !== railsBox && "teams" in orderedRowIds()) {
             placeRow("teams", teamsRow)
-            state.hide()
+            showState()
         }
     }
 
@@ -325,10 +369,11 @@ class HomeScreen(host: MainActivity) : Screen(host), CardActions, GameAdapter.Li
             val hadFocus = gamesRow.hasFocus()
             railsBox.removeView(gamesRow)
             railSignature = signatureOf(allRails)
+            showState()
             if (hadFocus) focusContent()
         } else if (list.isNotEmpty() && !attached && "games" in orderedRowIds()) {
             placeRow("games", gamesRow)
-            state.hide()
+            showState()
         }
     }
 
@@ -354,6 +399,7 @@ class HomeScreen(host: MainActivity) : Screen(host), CardActions, GameAdapter.Li
             first.focusCard(0)
             return true
         }
+        if (tidyCard.parent === railsBox) return tidyCard.findViewById<View>(R.id.tidy_review).requestFocus()
         wantsFocus = true
         return false
     }
@@ -362,18 +408,31 @@ class HomeScreen(host: MainActivity) : Screen(host), CardActions, GameAdapter.Li
 
     private fun load() {
         libraryFailed = false
+        loadingLibrary = true
         loadJob = host.lifecycleScope.launch {
             val movies = async { quietly { Library.movies(host) } }
             val shows = async { quietly { Library.series(host) } }
             val m = movies.await()
             val s = shows.await()
-            withContext(Dispatchers.Default) {
-                latestMovies = m?.let { Arrange.visible(Kind.MOVIE, it) { x -> x.categoryId } }?.sortedByDescending { it.added }?.take(30)
-                latestShows = s?.let { Arrange.visible(Kind.SERIES, it) { x -> x.categoryId } }?.sortedByDescending { it.added }?.take(30)
+            val (newMovies, newShows) = withContext(Dispatchers.Default) {
+                // The same movie in several qualities is one card, as on the Movies screen.
+                val a = m?.let { Arrange.visible(Kind.MOVIE, it) { x -> x.categoryId } }?.sortedByDescending { it.added }?.take(60)?.let { Titles.oneEach(it) }?.take(30)
+                val b = s?.let { Arrange.visible(Kind.SERIES, it) { x -> x.categoryId } }?.sortedByDescending { it.added }?.take(30)
+                a to b
             }
+            // One list failing keeps what was there from last time.
+            if (newMovies != null) latestMovies = newMovies
+            if (newShows != null) latestShows = newShows
             libraryLoaded = m != null || s != null
             libraryFailed = !libraryLoaded
+            loadingLibrary = false
             refresh()
+            if (m != null && s != null) launch(Dispatchers.IO) { Library.saveHomeSnapshot(host.applicationContext, newMovies.orEmpty(), newShows.orEmpty()) }
+            // Gets the moods and the first Surprise me ready in the background.
+            if (m != null) {
+                Moods.warm(m)
+                NextSurprise.prepare(host, wait = 2500)
+            }
             // How much "Tidy your library" would hide, for the one-time suggestion.
             if (!Tidy.done()) {
                 val live = quietly { Library.live(host) }
@@ -399,16 +458,8 @@ class HomeScreen(host: MainActivity) : Screen(host), CardActions, GameAdapter.Li
         val cont = Prefs.continueWatching()
         renderHero(cont)
         renderRails(buildRails(cont))
-        val empty = !hero.isVisible && rails.isEmpty() && gamesRow.parent !== railsBox
-        when {
-            !empty -> state.hide()
-            loadJob?.isActive == true -> state.loading("Loading your library…")
-            libraryFailed -> state.error("Couldn't load movies and shows.") {
-                load()
-                refresh()
-            }
-            else -> state.message("Nothing here yet. Open Live TV to start watching.")
-        }
+        showState()
+        val empty = !hero.isVisible && railsBox.childCount == 0
         if (wantsFocus && !empty && host.isCurrent(this) && (host.tabsHaveFocus() || root.findFocus() == null)) {
             wantsFocus = false
             focusContent()
