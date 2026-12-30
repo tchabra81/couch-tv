@@ -23,4 +23,7 @@ abstract class Screen(protected val host: MainActivity) {
 
     /** Lets a section handle Back before the tabs do (e.g. close its search box). */
     open fun onBack(): Boolean = false
+
+    /** The remote moved up to the menu, which is about to show. */
+    open fun onMenuFocused() {}
 }

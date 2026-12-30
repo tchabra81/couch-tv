@@ -292,6 +292,7 @@ if ONLY == "startup":
     goto_tab("tab_home", wait=2)
     for i in range(6):
         remote(f"home-down-{i}", "DPAD_DOWN", wait=0.8)
+    remote("home-back-up", "BACK", wait=1)
     text = adb("logcat", "-d").stdout
     with open(f"{OUT}/logcat.txt", "w") as f:
         f.write(text)

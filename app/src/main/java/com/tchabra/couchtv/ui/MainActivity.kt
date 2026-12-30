@@ -96,6 +96,7 @@ class MainActivity : AppCompatActivity() {
             }
             view.setOnFocusChangeListener { _, hasFocus ->
                 if (!hasFocus) return@setOnFocusChangeListener
+                screens[current]?.onMenuFocused()
                 showTopbar(true)
                 if (index == current) handler.removeCallbacks(switchToPending)
                 // The five sections switch as the remote moves across them; Search and Settings open on OK.
@@ -235,6 +236,7 @@ class MainActivity : AppCompatActivity() {
     fun tabsHaveFocus(): Boolean = tabs.any { it.hasFocus() }
 
     fun focusTabs(): Boolean {
+        screens[current]?.onMenuFocused()
         showTopbar(true)
         return tabs[current.coerceAtLeast(0)].requestFocus()
     }

@@ -393,6 +393,12 @@ class HomeScreen(host: MainActivity) : Screen(host), CardActions, GameAdapter.Li
         scrollToRow(gamesRow)
     }
 
+    /** Back to the top first, or the menu would sit on whichever row had been scrolled to. */
+    override fun onMenuFocused() {
+        scroll.fling(0)
+        scroll.scrollTo(0, 0)
+    }
+
     override fun focusContent(): Boolean {
         if (primary.isVisible && hero.isVisible) {
             scroll.scrollTo(0, 0)
