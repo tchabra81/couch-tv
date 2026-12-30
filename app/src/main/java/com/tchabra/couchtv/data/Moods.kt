@@ -128,10 +128,16 @@ object Moods {
     }.asCoroutineDispatcher()
     private val scope = CoroutineScope(SupervisorJob() + quiet)
     private var warmJob: Job? = null
+    private var warming: Section<Movie>? = null
 
     /** Works everything out ahead of time, so the moods and Surprise me answer straight away. */
     fun warm(s: Section<Movie>) {
-        if (warmJob?.isActive == true) return
+        if (warmJob?.isActive == true) {
+            if (warming === s) return
+            // A newer library came in meanwhile.
+            warmJob?.cancel()
+        }
+        warming = s
         warmJob = scope.launch {
             try {
                 val began = android.os.SystemClock.elapsedRealtime()

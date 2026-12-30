@@ -203,7 +203,13 @@ class PlayerActivity : AppCompatActivity() {
             // A movie or the last episode is over: back to where it was opened, rather than a frozen last frame.
             if (playbackState == Player.STATE_ENDED && !isLive) {
                 saveProgress()
-                finish()
+                val length = player.duration
+                if (length > 0 && player.currentPosition < length * 9 / 10) {
+                    errorView.text = "Your provider cut this off partway.\n\nOK to try again · Back to exit"
+                    errorView.isVisible = true
+                } else {
+                    finish()
+                }
             }
         }
 
@@ -264,6 +270,8 @@ class PlayerActivity : AppCompatActivity() {
             val item = items.getOrNull(index) ?: return
             if (triedFallback.remove(index)) player.replaceMediaItem(index, mediaItem(item, fallback = false))
             player.seekTo(index, C.TIME_UNSET)
+        } else {
+            player.seekTo(player.currentPosition)
         }
         player.prepare()
         player.playWhenReady = true
@@ -399,7 +407,7 @@ class PlayerActivity : AppCompatActivity() {
             delay(300)
             val list = Guide.get(item.streamId)
             if (items.getOrNull(player.currentMediaItemIndex) !== item) return@launch
-            if (overlay.isVisible) renderGuide(item, list)
+            if (overlay.isVisible && pending < 0) renderGuide(item, list)
             // Neighbours for the strip, a few at a time.
             val center = player.currentMediaItemIndex
             val count = items.size
@@ -408,7 +416,7 @@ class PlayerActivity : AppCompatActivity() {
                 val idx = ((center + d) % count + count) % count
                 Guide.get(items[idx].streamId)
             }
-            if (overlay.isVisible && items.getOrNull(player.currentMediaItemIndex) === item) renderStrip(center)
+            if (overlay.isVisible && pending < 0 && items.getOrNull(player.currentMediaItemIndex) === item) renderStrip(center)
         }
     }
 
@@ -426,6 +434,13 @@ class PlayerActivity : AppCompatActivity() {
         player.playWhenReady = true
     }
 
+    /** Opens the channel ▲ ▼ stopped on without waiting. */
+    private fun openNow() {
+        if (pending < 0) return
+        handler.removeCallbacks(openPending)
+        openPending.run()
+    }
+
     private fun dropPending() {
         handler.removeCallbacks(openPending)
         pending = -1
@@ -440,6 +455,7 @@ class PlayerActivity : AppCompatActivity() {
         }
         val from = if (pending >= 0) pending else player.currentMediaItemIndex
         pending = ((from + delta) % count + count) % count
+        scoreJob?.cancel()
         showOverlay()
         handler.removeCallbacks(openPending)
         handler.postDelayed(openPending, 260)
@@ -662,6 +678,7 @@ class PlayerActivity : AppCompatActivity() {
 
     /** ☰: every live game, with OK to switch. Multiview is offered here on plans with more than one stream. */
     private fun showGames() {
+        openNow()
         gamesJob?.cancel()
         gamesJob = lifecycleScope.launch { showGamesNow() }
     }
@@ -733,6 +750,7 @@ class PlayerActivity : AppCompatActivity() {
     // ---- channel list without leaving the picture ----
 
     private fun showPanel() {
+        openNow()
         gamesJob?.cancel()
         overlay.isVisible = false
         errorView.alpha = 0f

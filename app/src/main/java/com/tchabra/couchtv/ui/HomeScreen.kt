@@ -138,15 +138,18 @@ class HomeScreen(host: MainActivity) : Screen(host), CardActions, GameAdapter.Li
         scroll.setOnScrollChangeListener { _, _, y, _, _ ->
             if (host.isCurrent(this)) host.showTopbar(y < host.dp(40))
         }
-        val toTop = View.OnFocusChangeListener { _, hasFocus -> if (hasFocus) scroll.smoothScrollTo(0, 0) }
+        val toTop = View.OnFocusChangeListener { _, hasFocus -> if (hasFocus && !rebuilding) scroll.smoothScrollTo(0, 0) }
         primary.onFocusChangeListener = toTop
         secondary.onFocusChangeListener = toTop
         surprise.onFocusChangeListener = toTop
         surprise.setOnClickListener { SurpriseActivity.open(host) }
         hero.isVisible = false
         Library.homeSnapshot(host)?.let { (m, s) ->
-            latestMovies = m
-            latestShows = s
+            // Categories hidden since stay hidden.
+            val noMovies = Prefs.hiddenCategories(Kind.MOVIE)
+            val noShows = Prefs.hiddenCategories(Kind.SERIES)
+            latestMovies = m.filter { it.categoryId !in noMovies }
+            latestShows = s.filter { it.categoryId !in noShows }
         }
     }
 
@@ -213,7 +216,7 @@ class HomeScreen(host: MainActivity) : Screen(host), CardActions, GameAdapter.Li
             load()
         }
         // Started first, so the screen knows it's loading rather than empty.
-        if (!libraryLoaded && loadJob?.isActive != true) load() else refreshOld()
+        if (!libraryLoaded && loadJob?.isActive != true) load() else catchUp()
         refresh()
         startGames()
     }
@@ -226,6 +229,7 @@ class HomeScreen(host: MainActivity) : Screen(host), CardActions, GameAdapter.Li
                 arrangeSeen = Prefs.arrangeVersion
                 load()
             }
+            catchUp()
             refresh()
             startGames()
         }
@@ -426,6 +430,7 @@ class HomeScreen(host: MainActivity) : Screen(host), CardActions, GameAdapter.Li
             libraryLoaded = m != null || s != null
             libraryFailed = !libraryLoaded
             loadingLibrary = false
+            builtFrom = m to s
             refresh()
             if (m != null && s != null) launch(Dispatchers.IO) { Library.saveHomeSnapshot(host.applicationContext, newMovies.orEmpty(), newShows.orEmpty()) }
             // Gets the moods and the first Surprise me ready in the background.
@@ -448,6 +453,16 @@ class HomeScreen(host: MainActivity) : Screen(host), CardActions, GameAdapter.Li
     }
 
     private var refreshJob: Job? = null
+    private var builtFrom: Pair<Any?, Any?>? = null
+
+    /** Draws lists that were refreshed while Home wasn't looking, or checks whether they need it. */
+    private fun catchUp() {
+        val from = builtFrom
+        val m = Library.movieSection
+        val s = Library.seriesSection
+        if (libraryLoaded && loadJob?.isActive != true && from != null && ((m != null && m !== from.first) || (s != null && s !== from.second))) load()
+        else refreshOld()
+    }
 
     /** New movies and shows come in while yesterday's lists are already on screen. */
     private fun refreshOld() {
@@ -488,6 +503,8 @@ class HomeScreen(host: MainActivity) : Screen(host), CardActions, GameAdapter.Li
         when {
             game != null -> teamHero(game)
             resume != null -> resumeHero(resume)
+            // With the remote on its buttons, the movie on show stays: OK shouldn't suddenly play a different one.
+            hero.hasFocus() && heroKey?.startsWith("MOVIE:") == true && eyebrow.text == "NEW TO WATCH" && latestMovies?.isNotEmpty() == true -> Unit
             latestMovies?.firstOrNull { it.icon != null } != null ->
                 movieHero(latestMovies!!.first { it.icon != null })
             latestShows?.firstOrNull { it.cover != null } != null ->
@@ -697,6 +714,9 @@ class HomeScreen(host: MainActivity) : Screen(host), CardActions, GameAdapter.Li
         return "tidy:$showTidy|${ids.joinToString(",")}|teams:${teamAdapter.itemCount}|games:${gameAdapter.itemCount > 0}|" + list.joinToString("|") { r -> r.id + ":" + r.cards.joinToString(",") { it.item.key + it.progress + (it.chip ?: "") } }
     }
 
+    /** Rows being taken out and put back: focus passes over the top buttons for a moment. */
+    private var rebuilding = false
+
     private fun renderRails(list: List<Rail>) {
         allRails = list
         val showTidy = tidyCount >= 5 && !Tidy.done()
@@ -727,6 +747,11 @@ class HomeScreen(host: MainActivity) : Screen(host), CardActions, GameAdapter.Li
         }
 
         val byId = list.associateBy { it.id }
+        // The same title, wherever it is now, rather than whatever took its place.
+        rails.firstOrNull { it.id == focusRail }?.cards?.getOrNull(focusIndex)?.item?.key?.let { key ->
+            byId[focusRail]?.cards?.indexOfFirst { it.item.key == key }?.takeIf { it >= 0 }?.let { focusIndex = it }
+        }
+        rebuilding = true
         rails = list.filter { it.id in ids }
         railsBox.removeAllViews()
         if (showTidy) railsBox.addView(tidyCard)
@@ -735,6 +760,7 @@ class HomeScreen(host: MainActivity) : Screen(host), CardActions, GameAdapter.Li
             "games" -> if (gameAdapter.itemCount > 0) railsBox.addView(gamesRow)
             else -> byId[id]?.let { inflateRail(railsBox, it, this, host.lifecycleScope) }
         }
+        rebuilding = false
 
         if (focusRail != null) {
             val target = (0 until railsBox.childCount).firstOrNull { railsBox.getChildAt(it).tag == focusRail }

@@ -126,6 +126,7 @@ object Xtream {
 
     /** Downloads the lists that are over 12 hours old. Returns the ones that are new: "live", "vod", "series". */
     fun refreshOld(ctx: Context, acc: Account): Set<String> {
+        sweep(ctx)
         val out = HashSet<String>()
         for ((group, lists) in listOf(
             "live" to listOf("live_categories" to "get_live_categories", "live_streams" to "get_live_streams"),
@@ -144,18 +145,27 @@ object Xtream {
         return out
     }
 
+    /** Downloads cut short by the app closing. */
+    private fun sweep(ctx: Context) {
+        File(ctx.cacheDir, "xtream").listFiles()?.forEach { if (it.name.endsWith(".part") && System.currentTimeMillis() - it.lastModified() > 3600_000L) it.delete() }
+    }
+
     /** Settings' "Refresh": the next load downloads again, and falls back to what's saved if it can't. */
     fun expire(ctx: Context) {
-        File(ctx.cacheDir, "xtream").listFiles()?.forEach { if (it.name.startsWith("home_")) it.delete() else it.setLastModified(1000L) }
+        sweep(ctx)
+        File(ctx.cacheDir, "xtream").listFiles()?.forEach { if (it.name.startsWith("home_")) it.delete() else if (!it.name.endsWith(".part")) it.setLastModified(1000L) }
     }
 
     private fun fetchList(acc: Account, file: File, action: String, keepOld: Boolean) {
         val part = File.createTempFile("list", ".part", file.parentFile)
         try {
             fetchInto(acc, part, action)
-            // An empty answer or an error page never replaces a good list.
-            val first = part.bufferedReader().use { r -> generateSequence { r.read().takeIf { it >= 0 } }.map { it.toChar() }.firstOrNull { !it.isWhitespace() && it != '\uFEFF' } }
-            if (keepOld && (part.length() <= 2 || (first != '[' && first != '{'))) throw IOException("The server sent an empty reply.")
+            // An empty answer, an error page or half a list never replaces a good one: it's read through first.
+            if (keepOld) {
+                var n = 0
+                forEachObject(part, setOf("stream_id", "series_id", "category_id")) { if (it.isNotEmpty()) n++ }
+                if (n == 0) throw IOException("The server sent an empty reply.")
+            }
             if (!part.renameTo(file)) throw IOException("Couldn't save the list on this device.")
         } finally {
             part.delete()
@@ -179,6 +189,16 @@ object Xtream {
 
     private fun forEachObject(file: File, wanted: Set<String>, block: (Map<String, String>) -> Unit) {
         if (file.length() == 0L) return
+        try {
+            readObjects(file, wanted, block)
+        } catch (e: IOException) {
+            // Cut off or garbled: gone, so the next try downloads it again.
+            file.delete()
+            throw e
+        }
+    }
+
+    private fun readObjects(file: File, wanted: Set<String>, block: (Map<String, String>) -> Unit) {
         JsonReader(InputStreamReader(file.inputStream().buffered(), Charsets.UTF_8)).use { reader ->
             reader.isLenient = true
             when (reader.peek()) {

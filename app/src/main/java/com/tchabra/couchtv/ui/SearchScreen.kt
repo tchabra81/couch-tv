@@ -325,8 +325,16 @@ class SearchScreen(host: MainActivity) : Screen(host), CardActions, GameAdapter.
         val shows: Section<Show>? = showsLater.await()
         val r = find(text, live, movies, shows)
         if (text != query) return
+        // Already browsing the channels when the rest came in: stay on the same card.
+        val on = scroll.findFocus()
+        val row = on?.let { f -> (0 until results.childCount).map { results.getChildAt(it) }.firstOrNull { it.findViewById<RecyclerView?>(R.id.rail_list)?.findContainingViewHolder(f) != null } }
+        val spot = row?.findViewById<RecyclerView>(R.id.rail_list)?.findContainingViewHolder(on)?.bindingAdapterPosition
         found = r
         render()
+        if (on != null) {
+            val same = (0 until results.childCount).map { results.getChildAt(it) }.firstOrNull { row != null && it.tag == row.tag }?.findViewById<RecyclerView?>(R.id.rail_list)
+            if (same != null && spot != null && spot >= 0) same.focusCard(spot) else root.post { if (!focusResults()) focusContent() }
+        }
         if (focusAfter) {
             focusAfter = false
             root.post { if (!focusResults()) focusContent() }
