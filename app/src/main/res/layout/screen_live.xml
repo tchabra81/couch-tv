@@ -25,6 +25,7 @@
         android:layout_height="match_parent"
         android:layout_marginTop="124dp"
         android:clipChildren="false"
+        android:clipToPadding="false"
         android:orientation="horizontal"
         android:paddingStart="40dp"
         android:paddingEnd="40dp">

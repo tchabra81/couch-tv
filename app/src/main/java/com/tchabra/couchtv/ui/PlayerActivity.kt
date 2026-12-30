@@ -670,6 +670,7 @@ class PlayerActivity : AppCompatActivity() {
         val list = computeLiveGames()
         if (!started) return
         overlay.isVisible = false
+        errorView.alpha = 0f
         gamesMode = true
         findViewById<View>(R.id.panel_left).visibility = View.INVISIBLE
         findViewById<View>(R.id.panel_right).visibility = View.INVISIBLE
@@ -734,6 +735,7 @@ class PlayerActivity : AppCompatActivity() {
     private fun showPanel() {
         gamesJob?.cancel()
         overlay.isVisible = false
+        errorView.alpha = 0f
         gamesMode = false
         findViewById<View>(R.id.panel_left).visibility = View.VISIBLE
         findViewById<View>(R.id.panel_right).visibility = View.VISIBLE
@@ -776,6 +778,7 @@ class PlayerActivity : AppCompatActivity() {
         gamesJob?.cancel()
         gamesMode = false
         panel.isVisible = false
+        errorView.alpha = 1f
         playerView.requestFocus()
     }
 
