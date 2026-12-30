@@ -285,17 +285,8 @@ class SearchScreen(host: MainActivity) : Screen(host), CardActions, GameAdapter.
         null
     }
 
-    private suspend fun runSearch() {
-        val text = query
-        if (text.isBlank()) return
-        problem = null
-        if (Library.liveSection == null || Library.movieSection == null || Library.seriesSection == null) {
-            status.text = "Loading your full library for search (first time only)…"
-        }
-        val live: Section<LiveChannel>? = attempt { Library.live(host) }
-        val movies: Section<Movie>? = attempt { Library.movies(host) }
-        val shows: Section<Show>? = attempt { Library.series(host) }
-        val r = withContext(Dispatchers.Default) {
+    private suspend fun find(text: String, live: Section<LiveChannel>?, movies: Section<Movie>?, shows: Section<Show>?): Finder.Results =
+        withContext(Dispatchers.Default) {
             val hiddenMovies = Prefs.hiddenCategories(Kind.MOVIE)
             val hiddenShows = Prefs.hiddenCategories(Kind.SERIES)
             Finder.run(
@@ -307,6 +298,32 @@ class SearchScreen(host: MainActivity) : Screen(host), CardActions, GameAdapter.
                 alive = { isActive }
             )
         }
+
+    private suspend fun runSearch() {
+        val text = query
+        if (text.isBlank()) return
+        problem = null
+        if (Library.liveSection == null || Library.movieSection == null || Library.seriesSection == null) {
+            status.text = "Loading your full library for search (first time only)…"
+        }
+        val firstTime = Library.movieSection == null || Library.seriesSection == null
+        if (!firstTime && Library.liveSection != null && found === Finder.EMPTY) status.text = "Searching…"
+        // Together, and channels don't wait for the much longer movie and show lists.
+        val moviesLater = host.lifecycleScope.async { attempt { Library.movies(host) } }
+        val showsLater = host.lifecycleScope.async { attempt { Library.series(host) } }
+        val live: Section<LiveChannel>? = attempt { Library.live(host) }
+        if (firstTime && live != null) {
+            val quick = find(text, live, null, null)
+            if (text != query) return
+            if (!quick.isEmpty) {
+                found = quick
+                render()
+                status.text = "Still loading movies and shows…"
+            }
+        }
+        val movies: Section<Movie>? = moviesLater.await()
+        val shows: Section<Show>? = showsLater.await()
+        val r = find(text, live, movies, shows)
         if (text != query) return
         found = r
         render()

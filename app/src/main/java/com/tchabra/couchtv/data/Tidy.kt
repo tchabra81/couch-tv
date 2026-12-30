@@ -112,7 +112,8 @@ object Tidy {
             val had = byKind.optJSONArray(kind.name)?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: emptyList()
             byKind.put(kind.name, JSONArray((had + ids).distinct()))
         }
-        val items = channels.map { SavedItem.of(it) }
+        // Without pictures: there can be thousands, and they're kept in one record.
+        val items = channels.map { SavedItem.of(it).copy(image = null) }
         if (items.isNotEmpty()) Prefs.hideChannels(items)
         // Only the keys: the channels themselves are already in the hidden list, and the record syncs.
         val keys = prev.optJSONArray("channelKeys") ?: JSONArray()

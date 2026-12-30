@@ -137,7 +137,7 @@ def answer(q):
 
 def brief(i, kind="movie"):
     t, y = titles[i % len(titles)]
-    return {"id": 1000 + i, "t": t, "y": y, "p": f"/fake{i}.jpg", "b": f"/fakeb{i}.jpg", "r": round(6 + (i % 30) / 10, 1), "n": 500, "o": f"TMDB says: {t} is a film about {t.lower()}."}
+    return {"id": 1000 + i, "t": t, "y": y, "p": f"/fake{i}.jpg", "b": f"/fakeb{i}.jpg", "r": round(6 + (i % 30) / 10, 1), "n": 500, "o": f"TMDB says: {t} is a film about {t.lower()}. " + ("When everything they counted on is gone, two old friends have one night to cross the city, settle a debt and find out who sold them out before the sun comes up and the whole story ends for good. " if i % 2 else "")}
 
 
 def tmdb(path, q, body):

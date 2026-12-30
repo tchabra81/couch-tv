@@ -1,5 +1,6 @@
 package com.tchabra.couchtv.ui
 
+import com.tchabra.couchtv.util.clipTop
 import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.View
@@ -48,6 +49,7 @@ class SportsScreen(host: MainActivity) : Screen(host), GameAdapter.Listener {
     private var selected = 0
     private var all: List<Game> = emptyList()
     private var matches: Map<String, List<GameChannel>> = emptyMap()
+    private val loadedLeagues = HashSet<String>()
     private var loadJob: Job? = null
     private var tickJob: Job? = null
     private var pillJob: Job? = null
@@ -65,6 +67,7 @@ class SportsScreen(host: MainActivity) : Screen(host), GameAdapter.Listener {
         }
         grid.adapter = gameAdapter
         grid.itemAnimator = null
+        grid.clipTop()
         buildPills()
     }
 
@@ -127,7 +130,15 @@ class SportsScreen(host: MainActivity) : Screen(host), GameAdapter.Listener {
         if (showSpinner) state.loading("Getting today's scores…")
         loadJob = host.lifecycleScope.launch {
             try {
-                val games = Sports.games(leaguesToLoad(), force)
+                val ids = leaguesToLoad()
+                val games = Sports.games(ids, force)
+                loadedLeagues += ids
+                all = all.filter { it.league.id !in ids } + games
+                updatedAt = System.currentTimeMillis() / 1000
+                render()
+                state.hide()
+                if (host.isCurrent(this@SportsScreen) && !host.tabsHaveFocus() && root.findFocus() == null) focusContent()
+                // Which channel has each game takes longer; the scores don't wait for it.
                 val live = try {
                     Library.live(host)
                 } catch (e: CancellationException) {
@@ -135,20 +146,14 @@ class SportsScreen(host: MainActivity) : Screen(host), GameAdapter.Listener {
                 } catch (e: Exception) {
                     null
                 }
-                all = games
-                updatedAt = System.currentTimeMillis() / 1000
-                render()
                 if (live != null) {
-                    matches = GameActions.matchAll(games, live)
+                    matches = matches + GameActions.matchAll(games, live)
                     render()
                 }
-                state.hide()
-                if (games.isEmpty() && showSpinner) status.text = "No games today for these leagues."
-                if (host.isCurrent(this@SportsScreen) && !host.tabsHaveFocus() && root.findFocus() == null) focusContent()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                state.error("Couldn't get scores right now.") { load(showSpinner = true, force = true) }
+                if (visibleGames().isEmpty()) state.error("Couldn't get scores right now.") { load(showSpinner = true, force = true) }
             }
         }
     }
@@ -184,6 +189,7 @@ class SportsScreen(host: MainActivity) : Screen(host), GameAdapter.Listener {
         status.text = when {
             list.isEmpty() && id == MINE && Prefs.myTeams().isEmpty() ->
                 "You're not following any teams yet. Press ☰ on a game to follow a team."
+            list.isEmpty() && leaguesToLoad().any { it !in loadedLeagues } -> "Getting scores…"
             list.isEmpty() -> "No games today."
             else -> listOfNotNull(
                 if (liveCount > 0) "$liveCount live now" else null,
@@ -203,6 +209,7 @@ class SportsScreen(host: MainActivity) : Screen(host), GameAdapter.Listener {
         selected = index
         pillAdapter.notifyItemChanged(previous)
         pillAdapter.notifyItemChanged(index)
+        if (state.isShowingRetry) state.hide()
         render()
         load(showSpinner = false)
     }

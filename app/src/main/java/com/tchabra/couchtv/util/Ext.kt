@@ -1,5 +1,7 @@
 package com.tchabra.couchtv.util
 
+import android.view.View
+import android.graphics.Rect
 import android.content.Context
 import android.util.Base64
 import android.util.TypedValue
@@ -22,6 +24,18 @@ fun Context.dp(value: Int): Int =
 
 fun Context.toast(message: String) {
     Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+}
+
+/**
+ * Rows scrolling up stop at this list's top edge instead of showing through whatever is above it. The sides
+ * stay open, so the highlighted row can still grow.
+ */
+fun View.clipTop() {
+    addOnLayoutChangeListener { v, l, t, r, b, _, _, _, _ ->
+        val side = v.context.dp(40)
+        val clip = Rect(-side, 0, r - l + side, b - t + side)
+        if (v.clipBounds != clip) v.clipBounds = clip
+    }
 }
 
 fun String?.nullIfBlank(): String? = if (this.isNullOrBlank()) null else this
@@ -62,6 +76,7 @@ fun minutesLeft(posMs: Long, durMs: Long): String {
 }
 
 fun friendlyError(e: Throwable): String = when (e) {
+    is org.json.JSONException, is android.util.MalformedJsonException -> "Your provider sent something unexpected. Try again in a minute."
     is AuthException -> e.message ?: "The server refused the login."
     is UnknownHostException -> "Can't find the server. Check the address and your internet connection."
     is SocketTimeoutException -> "The server took too long to answer. Try again."

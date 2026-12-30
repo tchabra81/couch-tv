@@ -61,6 +61,27 @@ object Library {
         }
     }
 
+    private var triedAt = 0L
+
+    /**
+     * Brings the saved lists up to date in the background when they're over 12 hours old. True when there are new
+     * movies or shows to draw. New channels are picked up the next time the app starts.
+     */
+    suspend fun refreshOld(ctx: Context): Boolean {
+        val now = System.currentTimeMillis()
+        if (now - triedAt < 30 * 60_000L) return false
+        triedAt = now
+        val acc = Prefs.account ?: return false
+        val app = ctx.applicationContext
+        return withContext(Dispatchers.IO) {
+            val fresh = Xtream.refreshOld(app, acc)
+            if (Prefs.account != acc) return@withContext false
+            if ("vod" in fresh) movieLock.withLock { Xtream.loadMovies(app, acc, false).let { if (it.items.isNotEmpty()) movieSection = it } }
+            if ("series" in fresh) seriesLock.withLock { Xtream.loadSeries(app, acc, false).let { if (it.items.isNotEmpty()) seriesSection = it } }
+            "vod" in fresh || "series" in fresh
+        }
+    }
+
     // ---- Home's newest movies and shows, kept so Home draws straight away while the lists load ----
 
     private fun homeFile(ctx: Context): java.io.File? {

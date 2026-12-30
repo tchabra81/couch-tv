@@ -25,6 +25,7 @@ class AuthException(message: String) : IOException(message)
 /** Client for the Xtream Codes "player_api.php" interface most IPTV providers use. */
 object Xtream {
     private const val CACHE_MS = 12L * 60 * 60 * 1000
+    private const val KEEP_MS = 14L * 24 * 60 * 60 * 1000
 
     val http: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
@@ -33,6 +34,9 @@ object Xtream {
         .followSslRedirects(true)
         .retryOnConnectionFailure(true)
         .build()
+
+    /** For small answers: a provider that takes the call but never replies shouldn't hold a screen for minutes. */
+    private val quick: OkHttpClient by lazy { http.newBuilder().callTimeout(30, TimeUnit.SECONDS).build() }
 
     /** Accepts "host:port", "http://host:port/", or a full get.php / player_api.php link. */
     fun normalizeServer(input: String): String {
@@ -59,7 +63,7 @@ object Xtream {
         Request.Builder().url(url).header("User-Agent", Prefs.userAgent).build()
 
     private fun fetchText(url: String): String {
-        http.newCall(request(url)).execute().use { response ->
+        quick.newCall(request(url)).execute().use { response ->
             if (response.code == 401 || response.code == 403) {
                 throw AuthException("The server refused the login (error ${response.code}).")
             }
@@ -105,10 +109,60 @@ object Xtream {
 
     private fun download(ctx: Context, acc: Account, name: String, action: String, force: Boolean): File {
         val file = cacheFile(ctx, acc, name)
-        val fresh = file.exists() && file.length() > 1 &&
-            System.currentTimeMillis() - file.lastModified() < CACHE_MS
-        if (!force && fresh) return file
-        val part = File(file.parentFile, file.name + ".part")
+        val saved = file.length() > 2
+        // The saved list opens at once, even when it's from yesterday; [refreshOld] brings in the new one meanwhile.
+        if (!force && saved && System.currentTimeMillis() - file.lastModified() < KEEP_MS) return file
+        try {
+            fetchList(acc, file, action, saved)
+        } catch (e: AuthException) {
+            throw e
+        } catch (e: IOException) {
+            // The provider is down or busy: what's saved beats nothing.
+            if (!saved) throw e
+            file.setLastModified(System.currentTimeMillis() - CACHE_MS)
+        }
+        return file
+    }
+
+    /** Downloads the lists that are over 12 hours old. Returns the ones that are new: "live", "vod", "series". */
+    fun refreshOld(ctx: Context, acc: Account): Set<String> {
+        val out = HashSet<String>()
+        for ((group, lists) in listOf(
+            "live" to listOf("live_categories" to "get_live_categories", "live_streams" to "get_live_streams"),
+            "vod" to listOf("vod_categories" to "get_vod_categories", "vod_streams" to "get_vod_streams"),
+            "series" to listOf("series_categories" to "get_series_categories", "series" to "get_series")
+        )) try {
+            for ((name, action) in lists) {
+                val file = cacheFile(ctx, acc, name)
+                if (file.length() <= 2 || System.currentTimeMillis() - file.lastModified() < CACHE_MS) continue
+                fetchList(acc, file, action, true)
+                out += group
+            }
+        } catch (e: Exception) {
+            // Tried again later.
+        }
+        return out
+    }
+
+    /** Settings' "Refresh": the next load downloads again, and falls back to what's saved if it can't. */
+    fun expire(ctx: Context) {
+        File(ctx.cacheDir, "xtream").listFiles()?.forEach { if (it.name.startsWith("home_")) it.delete() else it.setLastModified(1000L) }
+    }
+
+    private fun fetchList(acc: Account, file: File, action: String, keepOld: Boolean) {
+        val part = File.createTempFile("list", ".part", file.parentFile)
+        try {
+            fetchInto(acc, part, action)
+            // An empty answer or an error page never replaces a good list.
+            val first = part.bufferedReader().use { r -> generateSequence { r.read().takeIf { it >= 0 } }.map { it.toChar() }.firstOrNull { !it.isWhitespace() && it != '\uFEFF' } }
+            if (keepOld && (part.length() <= 2 || (first != '[' && first != '{'))) throw IOException("The server sent an empty reply.")
+            if (!part.renameTo(file)) throw IOException("Couldn't save the list on this device.")
+        } finally {
+            part.delete()
+        }
+    }
+
+    private fun fetchInto(acc: Account, part: File, action: String) {
         http.newCall(request(apiUrl(acc, action))).execute().use { response ->
             if (response.code == 401 || response.code == 403) {
                 throw AuthException("The server refused the login (error ${response.code}).")
@@ -117,9 +171,6 @@ object Xtream {
             val body = response.body ?: throw IOException("The server sent an empty reply.")
             part.outputStream().use { out -> body.byteStream().use { it.copyTo(out) } }
         }
-        if (file.exists()) file.delete()
-        if (!part.renameTo(file)) throw IOException("Couldn't save the list on this device.")
-        return file
     }
 
     fun clearCache(ctx: Context) {
@@ -453,7 +504,8 @@ object Xtream {
             genre = info.str("genre"),
             rating = info.str("rating")?.takeUnless { it == "0" || it == "0.0" },
             year = (info.str("releaseDate") ?: info.str("release_date") ?: info.str("year"))?.take(4),
-            seasons = bySeason.keys.sorted(),
+            // Specials (season 0) come last, so Play starts with season 1.
+            seasons = bySeason.keys.sortedWith(compareBy({ it == 0 }, { it })),
             episodes = bySeason,
             tmdb = tmdbId(info.str("tmdb") ?: info.str("tmdb_id")),
             trailer = info.str("youtube_trailer") ?: info.str("trailer")

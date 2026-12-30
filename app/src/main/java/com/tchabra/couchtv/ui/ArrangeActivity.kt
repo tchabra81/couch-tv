@@ -83,7 +83,7 @@ class ArrangeActivity : AppCompatActivity() {
         buttons.isVisible = !favoritesMode
         findViewById<View>(R.id.arrange_show_all).setOnClickListener {
             hidden.clear()
-            Prefs.hiddenCategories(kind).forEach { Prefs.setCategoryHidden(kind, it, false) }
+            Prefs.setCategoriesHidden(kind, Prefs.hiddenCategories(kind), false)
             adapter.notifyDataSetChanged()
         }
         findViewById<View>(R.id.arrange_reset).setOnClickListener {

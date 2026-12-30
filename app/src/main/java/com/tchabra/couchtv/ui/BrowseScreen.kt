@@ -71,6 +71,7 @@ class BrowseScreen(host: MainActivity, private val kind: Kind) : Screen(host), C
     private var backdropUrl: String? = null
 
     private var builtVersion = -1
+    private var builtFrom: Any? = null
 
     init {
         watchedButton.isVisible = kind == Kind.MOVIE
@@ -163,7 +164,7 @@ class BrowseScreen(host: MainActivity, private val kind: Kind) : Screen(host), C
     }
 
     private fun rebuildIfArranged(): Boolean {
-        if (!loaded || builtVersion == Prefs.arrangeVersion) return false
+        if (!loaded || (builtVersion == Prefs.arrangeVersion && builtFrom === (if (isMovies) Library.movieSection else Library.seriesSection))) return false
         rebuild()
         return true
     }
@@ -181,6 +182,7 @@ class BrowseScreen(host: MainActivity, private val kind: Kind) : Screen(host), C
 
     private suspend fun buildRails(): List<Rail>? {
         builtVersion = Prefs.arrangeVersion
+        builtFrom = if (isMovies) Library.movieSection else Library.seriesSection
         return if (isMovies) {
             val s = Library.movieSection ?: return null
             withContext(Dispatchers.Default) {

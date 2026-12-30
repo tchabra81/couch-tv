@@ -254,7 +254,11 @@ def seasons():
 
 
 if ONLY == "startup":
-    remote("surprise-first", *(["DPAD_RIGHT"] * 2 + ["DPAD_CENTER"]), wait=0.4)
+    for _ in range(5):
+        if "surprise" in focused():
+            break
+        key("DPAD_RIGHT")
+    remote("surprise-first", "DPAD_CENTER", wait=0.4)
     for i in range(3):
         remote(f"surprise-next-{i}", "MEDIA_FAST_FORWARD", wait=0.4)
         time.sleep(3)
@@ -270,6 +274,21 @@ if ONLY == "startup":
     for i in range(1, 6):
         remote(f"mood-{i}", "DPAD_UP", "DPAD_RIGHT", "DPAD_CENTER", wait=0.4)
     remote("movies-back", "BACK", "BACK", wait=2)
+    goto_tab("tab_sports", wait=6)
+    remote("sports-scrolled", *["DPAD_DOWN"] * 5, wait=1.5)
+    remote("sports-back", "BACK", wait=1)
+    goto_tab("tab_live", wait=4)
+    remote("live-scrolled", *["DPAD_DOWN"] * 9, wait=2)
+    remote("player-open", "DPAD_CENTER", wait=5)
+    remote("player-retry", "DPAD_CENTER", wait=3)
+    adb("shell", "input", "keyevent", *["KEYCODE_DPAD_UP"] * 25)
+    remote("player-held", wait=0.1)
+    remote("player-settled", wait=4)
+    remote("player-games", "MENU", wait=5)
+    remote("player-back", "BACK", "BACK", wait=2)
+    goto_tab("tab_movies", wait=5)
+    remote("movie-page", "DPAD_DOWN", "DPAD_DOWN", "DPAD_CENTER", wait=6)
+    remote("movie-page-back", "BACK", wait=2)
     goto_tab("tab_home", wait=2)
     for i in range(6):
         remote(f"home-down-{i}", "DPAD_DOWN", wait=0.8)

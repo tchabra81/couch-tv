@@ -1,5 +1,6 @@
 package com.tchabra.couchtv.ui
 
+import com.tchabra.couchtv.util.clipTop
 import android.graphics.Typeface
 import android.text.TextUtils
 import android.view.Gravity
@@ -170,6 +171,8 @@ class LiveScreen(host: MainActivity) : Screen(host) {
         channelList.layoutManager = LinearLayoutManager(host)
         channelList.adapter = channelAdapter
         channelList.itemAnimator = null
+        channelList.clipTop()
+        guideRows.clipTop()
         guideRows.layoutManager = LinearLayoutManager(host)
         guideRows.adapter = guideAdapter
         guideRows.itemAnimator = null
@@ -654,6 +657,12 @@ class LiveScreen(host: MainActivity) : Screen(host) {
         (guideNowPill.layoutParams as? FrameLayout.LayoutParams)?.let {
             it.leftMargin = (x - guideNowPill.measuredWidth / 2).coerceAtLeast(base)
             guideNowPill.layoutParams = it
+            // Close to the half hour, the marker sits where the next time would be.
+            val end = it.leftMargin + guideNowPill.measuredWidth + host.dp(4)
+            for (i in 0 until guideTimes.childCount) {
+                val label = guideTimes.getChildAt(i)
+                if (label.id != R.id.guide_label && (label.layoutParams as FrameLayout.LayoutParams).leftMargin < end) label.visibility = View.INVISIBLE
+            }
         }
     }
 

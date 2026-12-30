@@ -162,7 +162,7 @@ class SeriesActivity : AppCompatActivity(), CardActions {
                 if (seasons.isEmpty()) {
                     playButton.isVisible = false
                     findViewById<TextView>(R.id.series_plot).text =
-                        listOfNotNull(d.plot, "The provider hasn't listed any episodes for this show yet.").joinToString("\n\n")
+                        "Your provider hasn't listed any episodes for this show yet."
                     listButton.requestFocus()
                     return@launch
                 }
@@ -252,7 +252,7 @@ class SeriesActivity : AppCompatActivity(), CardActions {
     }
 
     /** This season from the chosen episode on, then the later seasons, so the next one always follows. */
-    private fun queueFrom(season: Int): List<SavedItem> = seasons.filter { it >= season }.flatMap { seasonItems(it) }
+    private fun queueFrom(season: Int): List<SavedItem> = seasons.drop(seasons.indexOf(season).coerceAtLeast(0)).flatMap { seasonItems(it) }
 
     private fun playNext() {
         val target = resumeTarget() ?: return
@@ -288,7 +288,7 @@ class SeriesActivity : AppCompatActivity(), CardActions {
             if (brief == null) return@launch
             tmdbBackdrop = Tmdb.img(brief.backdrop, "w1280")
             tmdbBackdrop?.let { findViewById<ImageView>(R.id.series_backdrop).load(it) { crossfade(true) } }
-            brief.overview?.let { tmdbPlot = it; if (seasons.isNotEmpty()) findViewById<TextView>(R.id.series_plot).text = it }
+            brief.overview?.let { tmdbPlot = it; if (seasons.isNotEmpty() || details == null) findViewById<TextView>(R.id.series_plot).text = it }
             val d = Tmdb.details("tv", brief.id) ?: return@launch
             tmdbTrailer = d.trailer
             findViewById<View>(R.id.series_trailer).isVisible = (providerTrailer ?: tmdbTrailer) != null
@@ -349,7 +349,7 @@ class SeriesActivity : AppCompatActivity(), CardActions {
 
         override fun onBindViewHolder(holder: Holder, position: Int) {
             val season = seasons[position]
-            holder.text.text = if (season > 0) "Season $season" else "Episodes"
+            holder.text.text = if (season > 0) "Season $season" else if (seasons.size > 1) "Specials" else "Episodes"
             holder.text.isSelected = position == selectedSeason
         }
     }

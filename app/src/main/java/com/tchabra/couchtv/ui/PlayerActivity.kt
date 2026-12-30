@@ -1,5 +1,6 @@
 package com.tchabra.couchtv.ui
 
+import kotlinx.coroutines.isActive
 import android.os.Bundle
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
@@ -199,6 +200,11 @@ class PlayerActivity : AppCompatActivity() {
 
         override fun onPlaybackStateChanged(playbackState: Int) {
             if (playbackState == Player.STATE_READY) errorView.isVisible = false
+            // A movie or the last episode is over: back to where it was opened, rather than a frozen last frame.
+            if (playbackState == Player.STATE_ENDED && !isLive) {
+                saveProgress()
+                finish()
+            }
         }
 
         override fun onPlayerError(error: PlaybackException) {
@@ -223,7 +229,7 @@ class PlayerActivity : AppCompatActivity() {
             return
         }
         val what = if (isLive) "this channel" else "this video"
-        val hint = if (isLive) "\n\n▲ ▼ to try another channel · Back to exit" else "\n\nBack to exit"
+        val hint = if (isLive) (if (items.size > 1) "\n\nOK to try again · ▲ ▼ for another channel · Back to exit" else "\n\nOK to try again · Back to exit") else "\n\nOK to try again · Back to exit"
         errorView.text = "Couldn't play $what.\n${describe(error)}$hint"
         errorView.isVisible = true
         if (isLive) showOverlay()
@@ -240,13 +246,30 @@ class PlayerActivity : AppCompatActivity() {
         while (reconnects.isNotEmpty() && now - reconnects.first() > 20_000) reconnects.removeFirst()
         if (reconnects.size >= 4) {
             reconnects.clear()
-            player.pause()
+            // Stopped rather than paused: that lets go of the connection, and the message stays up.
+            player.stop()
             errorView.text = "This channel keeps dropping. Your provider may be busy, or another device may be using your connection." +
-                "\n\n▲ ▼ to try another channel · Back to exit"
+                "\n\nOK to try again · ▲ ▼ for another channel · Back to exit"
             errorView.isVisible = true
             showOverlay()
         }
     }
+
+    /** OK on "Couldn't play this": the same channel (or the same spot in a movie) once more, in its usual format. */
+    private fun retry() {
+        val index = player.currentMediaItemIndex
+        reconnects.clear()
+        errorView.isVisible = false
+        if (isLive) {
+            val item = items.getOrNull(index) ?: return
+            if (triedFallback.remove(index)) player.replaceMediaItem(index, mediaItem(item, fallback = false))
+            player.seekTo(index, C.TIME_UNSET)
+        }
+        player.prepare()
+        player.playWhenReady = true
+    }
+
+    private var recentJob: Job? = null
 
     private fun onItemChanged(reason: Int) {
         val index = player.currentMediaItemIndex
@@ -260,7 +283,12 @@ class PlayerActivity : AppCompatActivity() {
         if (isLive) {
             if (playingSaved != null && playingSaved?.key != item.saved.key) lastChannel = playingSaved
             playingSaved = item.saved
-            Prefs.addRecentChannel(item.saved)
+            // Channels only passed over on the way to another don't fill up Recent.
+            recentJob?.cancel()
+            recentJob = lifecycleScope.launch {
+                delay(6000)
+                Prefs.addRecentChannel(item.saved)
+            }
             showOverlay()
             loadGuide(item)
         } else if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
@@ -269,7 +297,7 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun showOverlay() {
-        val index = player.currentMediaItemIndex
+        val index = if (pending >= 0) pending else player.currentMediaItemIndex
         val item = items.getOrNull(index) ?: return
         val saved = item.saved
         val number = saved.subtitle?.removePrefix("Ch ")
@@ -292,7 +320,7 @@ class PlayerActivity : AppCompatActivity() {
         overlayClock.text = formatClock(System.currentTimeMillis() / 1000)
         renderGuide(item, Guide.cached(item.streamId))
         renderStrip(index)
-        renderScore(item)
+        if (pending >= 0) showScore(Sports.gameOnChannel(item.streamId)) else renderScore(item)
         overlay.isVisible = true
         handler.removeCallbacks(hideOverlay)
         handler.postDelayed(hideOverlay, 6000)
@@ -384,20 +412,48 @@ class PlayerActivity : AppCompatActivity() {
         }
     }
 
-    private fun zap(delta: Int) {
-        val count = player.mediaItemCount
-        if (count <= 1) {
-            showOverlay()
-            return
-        }
-        val target = ((player.currentMediaItemIndex + delta) % count + count) % count
+    /** The channel ▲ ▼ has moved to but not opened yet, or -1. */
+    private var pending = -1
+
+    private val openPending = Runnable {
+        val target = pending
+        pending = -1
+        if (target !in items.indices) return@Runnable
+        if (target == player.currentMediaItemIndex && !errorView.isVisible && player.playbackState != Player.STATE_IDLE) return@Runnable
         errorView.isVisible = false
         player.seekTo(target, C.TIME_UNSET)
         player.prepare()
         player.playWhenReady = true
     }
 
+    private fun dropPending() {
+        handler.removeCallbacks(openPending)
+        pending = -1
+    }
+
+    /** Moves the info bar at once, and opens the channel when the remote pauses: holding ▲ ▼ doesn't open every one it passes. */
+    private fun zap(delta: Int) {
+        val count = player.mediaItemCount
+        if (count <= 1) {
+            if (errorView.isVisible) retry() else showOverlay()
+            return
+        }
+        val from = if (pending >= 0) pending else player.currentMediaItemIndex
+        pending = ((from + delta) % count + count) % count
+        showOverlay()
+        handler.removeCallbacks(openPending)
+        handler.postDelayed(openPending, 260)
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (::player.isInitialized && ::errorView.isInitialized && errorView.isVisible && !panel.isVisible &&
+            (event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_ENTER || event.keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                dropPending()
+                retry()
+            }
+            return true
+        }
         // ⏪ and ⏩ work everywhere while watching live, the live games list included.
         if (isLive && ::player.isInitialized && (event.keyCode == KeyEvent.KEYCODE_MEDIA_REWIND || event.keyCode == KeyEvent.KEYCODE_MEDIA_PREVIOUS ||
                 event.keyCode == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD || event.keyCode == KeyEvent.KEYCODE_MEDIA_NEXT)) {
@@ -411,6 +467,11 @@ class PlayerActivity : AppCompatActivity() {
             // The channel list has the remote; keep it open while it's being used.
             handler.removeCallbacks(closePanel)
             handler.postDelayed(closePanel, 20_000)
+            // An empty list has no row to take ◀ ▶.
+            if (!gamesMode && panelRows.isEmpty() && (event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT || event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT)) {
+                if (event.action == KeyEvent.ACTION_DOWN) showPanelGroup(panelIndex + if (event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT) -1 else 1)
+                return true
+            }
             return super.dispatchKeyEvent(event)
         }
         if (isLive && ::player.isInitialized) {
@@ -478,6 +539,10 @@ class PlayerActivity : AppCompatActivity() {
         }
     }
 
+    /** One look for the game at a time, so flipping channels doesn't pile them up behind the picture. */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private val matching = Dispatchers.Default.limitedParallelism(1)
+
     private fun renderScore(item: PlayItem) {
         scoreJob?.cancel()
         val known = Sports.gameOnChannel(item.streamId)
@@ -485,7 +550,7 @@ class PlayerActivity : AppCompatActivity() {
         val s = Library.liveSection ?: return
         scoreJob = lifecycleScope.launch {
             val c = withContext(Dispatchers.Default) { s.items.firstOrNull { it.id == item.streamId } } ?: return@launch
-            val g = withContext(Dispatchers.Default) { Sports.findGameFor(c, s) } ?: run {
+            val g = withContext(matching) { Sports.findGameFor(c, s) { isActive } } ?: run {
                 showScore(null)
                 return@launch
             }
@@ -515,6 +580,7 @@ class PlayerActivity : AppCompatActivity() {
 
     /** Tunes a channel, adding it to the up/down list next to the current one if it isn't there. */
     private fun tuneTo(s: SavedItem) {
+        dropPending()
         val at = items.indexOfFirst { it.saved.key == s.key }
         val index = if (at >= 0) at else {
             val p = Playback.liveItems(listOf(s)).firstOrNull() ?: return
@@ -603,20 +669,13 @@ class PlayerActivity : AppCompatActivity() {
     private suspend fun showGamesNow() {
         val list = computeLiveGames()
         if (!started) return
-        liveGames = list
         overlay.isVisible = false
         gamesMode = true
         findViewById<View>(R.id.panel_left).visibility = View.INVISIBLE
         findViewById<View>(R.id.panel_right).visibility = View.INVISIBLE
         panel.isVisible = true
-        panelGroup.text = if (liveGames.isEmpty()) "Live games" else "Live games · ${liveGames.size}"
-        panelSub.text = if (liveGames.isEmpty()) "No games in progress right now" else "OK switch  ·  ◀◀ last channel  ·  ▶▶ next game"
-        panelRows = liveGames.mapIndexed { i, (g, _) -> SavedItem(Kind.LIVE, "game:$i", g.key, null) } +
-            (if (!Prefs.oneStream) listOf(SavedItem(Kind.LIVE, "multiview", "Open Multiview", null)) else emptyList())
-        panelAdapter.notifyDataSetChanged()
-        val at = liveGames.indexOfFirst { it.first.key == currentGameKey() }.coerceAtLeast(0)
-        panelList.scrollToPosition(at)
-        panelList.post { if (panelRows.isNotEmpty()) panelList.focusRow(at) else panelList.requestFocus() }
+        fillGames(list, currentGameKey())
+        if (list.isEmpty()) panelSub.text = "Checking the scores…"
         handler.removeCallbacks(closePanel)
         handler.postDelayed(closePanel, 30_000)
         // Scores may be a little old: freshen them, then redraw.
@@ -625,15 +684,33 @@ class PlayerActivity : AppCompatActivity() {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            if (liveGames.isEmpty()) panelSub.text = "Couldn't get the scores right now"
             return
         }
         if (gamesMode && panel.isVisible) {
             val fresh = computeLiveGames(fresh = true)
-            if (fresh.size == liveGames.size) {
+            if (!gamesMode || !panel.isVisible) return
+            if (fresh.isNotEmpty() && fresh.map { it.first.key } == liveGames.map { it.first.key }) {
                 liveGames = fresh
                 panelAdapter.notifyItemRangeChanged(0, fresh.size)
+            } else {
+                // Games started or ended: a new list, with the remote on the game it was on.
+                val on = panelList.findFocus()?.let { panelList.findContainingViewHolder(it)?.bindingAdapterPosition }
+                fillGames(fresh, on?.let { liveGames.getOrNull(it)?.first?.key } ?: currentGameKey())
             }
         }
+    }
+
+    private fun fillGames(list: List<Pair<Game, LiveChannel?>>, focusKey: String?) {
+        liveGames = list
+        panelGroup.text = if (list.isEmpty()) "Live games" else "Live games · ${list.size}"
+        panelSub.text = if (list.isEmpty()) "No games in progress right now" else "OK switch  ·  ◀◀ last channel  ·  ▶▶ next game"
+        panelRows = list.mapIndexed { i, (g, _) -> SavedItem(Kind.LIVE, "game:$i", g.key, null) } +
+            (if (!Prefs.oneStream) listOf(SavedItem(Kind.LIVE, "multiview", "Open Multiview", null)) else emptyList())
+        panelAdapter.notifyDataSetChanged()
+        val at = list.indexOfFirst { it.first.key == focusKey }.coerceAtLeast(0)
+        panelList.scrollToPosition(at)
+        panelList.post { if (panelRows.isNotEmpty()) panelList.focusRow(at) else panelList.requestFocus() }
     }
 
     private fun pickGame(index: Int) {
@@ -732,6 +809,7 @@ class PlayerActivity : AppCompatActivity() {
     private fun playFromPanel(index: Int) {
         if (gamesMode) return pickGame(index)
         val g = panelGroups.getOrNull(panelIndex) ?: return
+        dropPending()
         hidePanel()
         if (g.id == "queue") {
             if (index != player.currentMediaItemIndex) {
@@ -745,9 +823,9 @@ class PlayerActivity : AppCompatActivity() {
         // Switch the player to this list, so Up and Down move through it.
         var list = panelRows
         var start = index
-        if (list.size > 1500) {
-            val from = (index - 750).coerceAtLeast(0)
-            list = list.subList(from, (from + 1500).coerceAtMost(list.size))
+        if (list.size > 300) {
+            val from = (index - 150).coerceAtLeast(0)
+            list = list.subList(from, (from + 300).coerceAtMost(list.size))
             start = index - from
         }
         val newItems = Playback.liveItems(list)
@@ -919,6 +997,8 @@ class PlayerActivity : AppCompatActivity() {
         if (!::player.isInitialized) return
         handler.removeCallbacks(progressSaver)
         gamesJob?.cancel()
+        // A channel still waiting to open would start playing behind the next screen.
+        dropPending()
         saveProgress(final = true)
         player.playWhenReady = false
         // Free the stream (live or not) so the plan's one connection isn't held while the app is in the background.

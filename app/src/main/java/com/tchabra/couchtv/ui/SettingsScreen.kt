@@ -96,7 +96,7 @@ class SettingsScreen(host: MainActivity) : Screen(host) {
         }
         syncButton.setOnClickListener { manageSync() }
         refreshButton.setOnClickListener {
-            Xtream.clearCache(host)
+            Xtream.expire(host)
             Library.clear()
             Details.clear()
             Guide.clear()
@@ -137,7 +137,7 @@ class SettingsScreen(host: MainActivity) : Screen(host) {
         }
         val name = Prefs.USER_AGENTS.firstOrNull { it.second == Prefs.userAgent }?.first ?: "Custom"
         userAgent.text = "Player identity: $name"
-        val hiddenCount = Prefs.hiddenChannels().size
+        val hiddenCount = Prefs.hiddenChannelIds().size
         hiddenButton.text = if (hiddenCount == 0) "Hidden channels: none" else "Hidden channels: $hiddenCount"
         cityButton.text = "Local channels for games: ${Prefs.localCity.ifBlank { "any city" }}"
         val teams = Prefs.myTeams().size

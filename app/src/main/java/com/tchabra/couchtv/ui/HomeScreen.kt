@@ -213,7 +213,7 @@ class HomeScreen(host: MainActivity) : Screen(host), CardActions, GameAdapter.Li
             load()
         }
         // Started first, so the screen knows it's loading rather than empty.
-        if (!libraryLoaded && loadJob?.isActive != true) load()
+        if (!libraryLoaded && loadJob?.isActive != true) load() else refreshOld()
         refresh()
         startGames()
     }
@@ -433,6 +433,7 @@ class HomeScreen(host: MainActivity) : Screen(host), CardActions, GameAdapter.Li
                 Moods.warm(m)
                 NextSurprise.prepare(host, wait = 2500)
             }
+            refreshOld()
             // How much "Tidy your library" would hide, for the one-time suggestion.
             if (!Tidy.done()) {
                 val live = quietly { Library.live(host) }
@@ -442,6 +443,19 @@ class HomeScreen(host: MainActivity) : Screen(host), CardActions, GameAdapter.Li
                     railSignature = null
                     refresh()
                 }
+            }
+        }
+    }
+
+    private var refreshJob: Job? = null
+
+    /** New movies and shows come in while yesterday's lists are already on screen. */
+    private fun refreshOld() {
+        if (refreshJob?.isActive == true) return
+        refreshJob = host.lifecycleScope.launch {
+            if (quietly { Library.refreshOld(host) } == true) {
+                loadJob?.join()
+                load()
             }
         }
     }

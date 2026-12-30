@@ -104,6 +104,8 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginStart="10dp"
+                        android:ellipsize="end"
+                        android:maxWidth="270dp"
                         android:singleLine="true"
                         android:textColor="@color/text_mid"
                         android:textSize="14sp" />
@@ -189,7 +191,8 @@
 
                 <TextView
                     android:id="@+id/ov_next_label"
-                    style="@style/Eyebrow" />
+                    style="@style/Eyebrow"
+                    android:text="Next" />
 
                 <TextView
                     android:id="@+id/ov_next"

@@ -1,5 +1,9 @@
 package com.tchabra.couchtv.ui
 
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.async
+import kotlinx.coroutines.Job
+import androidx.lifecycle.Lifecycle
 import android.content.Context
 import android.content.Intent
 import androidx.appcompat.app.AppCompatActivity
@@ -29,7 +33,7 @@ object PlayQueue {
 }
 
 object Playback {
-    private const val MAX_LIVE_QUEUE = 1500
+    private const val MAX_LIVE_QUEUE = 300
 
     /** Live channels; up/down in the player moves through this list. */
     fun liveItems(channels: List<SavedItem>): List<PlayItem> {
@@ -98,8 +102,17 @@ object Playback {
                     playEpisodes(activity, listOf(item), 0)
                     return
                 }
-                activity.lifecycleScope.launch {
-                    val d = Details.seriesOrNull(showId)
+                // One at a time: a second OK while it's working replaces the first instead of opening two players.
+                resumeJob?.cancel()
+                resumeJob = activity.lifecycleScope.launch {
+                    val asked = activity.lifecycleScope.async { Details.seriesOrNull(showId) }
+                    val d = withTimeoutOrNull(700) { asked.await() } ?: run {
+                        if (asked.isActive) activity.toast("Getting the episodes…")
+                        // A slow provider: play this one now rather than wait for the ones after it.
+                        withTimeoutOrNull(6000) { asked.await() }
+                    }
+                    // They may have opened something else meanwhile.
+                    if (!activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return@launch
                     val season = d?.episodes?.values?.firstOrNull { list -> list.any { it.id == item.id } }
                     if (d == null || season == null) {
                         if (d == null) activity.toast("Couldn't load the next episodes")
@@ -109,7 +122,7 @@ object Playback {
                     val showName = item.subtitle ?: d.name
                     // This season from here on, then the later ones, so the next episode always follows.
                     val seasonNo = season.firstOrNull()?.season ?: 0
-                    val later = d.seasons.filter { it > seasonNo }.flatMap { d.episodes[it].orEmpty() }
+                    val later = d.seasons.drop(d.seasons.indexOf(seasonNo) + 1).flatMap { d.episodes[it].orEmpty() }
                     val list = (season + later).map { episodeItem(it, showId, showName, d.cover ?: item.image) }
                     playEpisodes(activity, list, season.indexOfFirst { it.id == item.id })
                 }
@@ -117,6 +130,7 @@ object Playback {
         }
     }
 
+    private var resumeJob: Job? = null
     private var lastStart = 0L
 
     fun start(ctx: Context, items: List<PlayItem>, index: Int, positionMs: Long) {

@@ -103,19 +103,21 @@ object Sports {
         games
     }
 
-    /** Today's games across several leagues; a league that fails to load is skipped. */
+    /** Today's games across several leagues; a league that fails to load is skipped, unless they all do. */
     suspend fun games(leagueIds: Collection<String>, force: Boolean = false): List<Game> = coroutineScope {
-        leagueIds.mapNotNull { league(it) }.map { l ->
+        val boards = leagueIds.mapNotNull { league(it) }.distinct().map { l ->
             async {
                 try {
                     scoreboard(l, force)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    emptyList()
+                    null
                 }
             }
-        }.awaitAll().flatten()
+        }.awaitAll()
+        if (boards.isNotEmpty() && boards.all { it == null }) throw java.io.IOException("Couldn't get scores.")
+        boards.filterNotNull().flatten()
     }
 
     /** Live games first, then by start time, with followed teams ahead of the rest. */
@@ -286,11 +288,12 @@ object Sports {
     fun tokens(text: String): List<String> =
         text.uppercase(Locale.US)
             .replace("+", " PLUS ")
-            .replace(Regex("[^A-Z0-9]+"), " ")
+            .replace(NOT_WORD, " ")
             .trim()
             .split(' ')
             .filter { it.isNotEmpty() && it !in NOISE }
 
+    private val NOT_WORD = Regex("[^A-Z0-9]+")
     private val SD_WORD = Regex("\\bSD\\b")
 
     private fun normalizeNetwork(n: String): String = tokens(n).joinToString(" ")
@@ -421,11 +424,12 @@ object Sports {
     private val noGameAt = HashMap<Int, Long>()
 
     /** Works out which live game (if any) this channel is showing, from cached scores only. */
-    fun findGameFor(c: LiveChannel, s: Section<LiveChannel>): Game? {
+    fun findGameFor(c: LiveChannel, s: Section<LiveChannel>, alive: () -> Boolean = { true }): Game? {
         gameOnChannel(c.id)?.let { if (it.isLive) return it }
         val now = System.currentTimeMillis()
         synchronized(noGameAt) { noGameAt[c.id] }?.let { if (now - it < 60_000) return null }
         for (g in cachedGames().filter { it.isLive }) {
+            if (!alive()) return null
             val matches = channelsFor(g, s)
             remember(g, matches)
             if (matches.take(3).any { it.channel.id == c.id }) return g

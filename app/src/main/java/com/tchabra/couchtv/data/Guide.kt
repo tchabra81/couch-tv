@@ -35,14 +35,17 @@ object Guide {
         inFlight[streamId]?.let { return it.await() }
         val acc = Prefs.account ?: return emptyList()
         val job = scope.async(start = CoroutineStart.LAZY) {
+            var failed = false
             val list = try {
                 gate.withPermit { Xtream.shortEpg(acc, streamId, 8) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                failed = true
                 emptyList()
             }
-            cache[streamId] = System.currentTimeMillis() to list
+            // One that failed is asked for again in half a minute.
+            cache[streamId] = (System.currentTimeMillis() - if (failed) TTL_MS - 30_000L else 0L) to list
             inFlight.remove(streamId)
             list
         }

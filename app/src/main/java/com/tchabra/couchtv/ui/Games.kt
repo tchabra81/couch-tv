@@ -1,5 +1,8 @@
 package com.tchabra.couchtv.ui
 
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.async
 import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.View
@@ -196,16 +199,10 @@ object GameActions {
         }
         // For live games whose best guess isn't confirmed, look at what the top channels' guides say.
         val unsure = todo.filter { g -> g.isLive && out[g.key]?.firstOrNull()?.confirmed != true }
-        for (g in unsure.take(8)) {
-            out[g.key].orEmpty().take(3).forEach {
-                try {
-                    Guide.get(it.channel.id)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    // A missing guide just leaves the guess as it was.
-                }
-            }
+        coroutineScope {
+            // Together: the guide itself keeps it to a few at a time. A missing one leaves the guess as it was.
+            unsure.take(8).flatMap { g -> out[g.key].orEmpty().take(3) }.map { it.channel.id }.distinct()
+                .map { id -> async { Guide.get(id) } }.awaitAll()
         }
         if (unsure.isNotEmpty()) {
             withContext(Dispatchers.Default) { unsure.forEach { g -> out[g.key] = Sports.channelsFor(g, s) } }

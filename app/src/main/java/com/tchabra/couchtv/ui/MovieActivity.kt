@@ -104,6 +104,7 @@ class MovieActivity : AppCompatActivity(), CardActions {
         more.layoutManager = LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
         more.adapter = moreAdapter
         more.itemAnimator = null
+        findViewById<View>(R.id.movie_more).addOnLayoutChangeListener { _, _, top, _, _, _, oldTop, _, _ -> if (top != oldTop) fitColumn() }
 
         playButton.setOnClickListener { play(fromStart = false) }
         restartButton.setOnClickListener { play(fromStart = true) }
@@ -129,11 +130,40 @@ class MovieActivity : AppCompatActivity(), CardActions {
         return super.onKeyUp(keyCode, event)
     }
 
-    /** Keeps the text column clear of "More like this": with a version button or a resume bar, the tagline goes and the plot is shorter. */
+    /** Keeps the text column clear of "More like this": whatever doesn't fit goes, the least important first. */
     private fun fitColumn() {
-        val busy = findViewById<View>(R.id.movie_version).isVisible || findViewById<View>(R.id.movie_progress_row).isVisible
-        findViewById<TextView>(R.id.movie_plot).maxLines = if (busy) 2 else 3
-        if (busy) findViewById<View>(R.id.movie_tagline).isVisible = false
+        val column = findViewById<View>(R.id.movie_column)
+        column.removeCallbacks(fitNow)
+        column.post(fitNow)
+    }
+
+    private val fitNow = Runnable {
+        val column = findViewById<View>(R.id.movie_column)
+        val more = findViewById<View>(R.id.movie_more)
+        val tagline = findViewById<TextView>(R.id.movie_tagline)
+        val plot = findViewById<TextView>(R.id.movie_plot)
+        val people = findViewById<TextView>(R.id.movie_people)
+        val title = findViewById<TextView>(R.id.movie_title)
+        val logo = findViewById<ImageView>(R.id.movie_logo)
+        if (column.width == 0) return@Runnable
+        val bottom = if (more.isVisible && more.top > 0) more.top else (column.parent as View).height - dp(10)
+        val room = bottom - dp(12) - column.top
+        tagline.isVisible = !tagline.text.isNullOrBlank()
+        people.isVisible = !people.text.isNullOrBlank()
+        plot.maxLines = 3
+        title.maxLines = 2
+        logo.maxHeight = dp(90)
+        val width = View.MeasureSpec.makeMeasureSpec(column.width, View.MeasureSpec.EXACTLY)
+        fun fits(): Boolean {
+            column.measure(width, View.MeasureSpec.UNSPECIFIED)
+            return column.measuredHeight <= room
+        }
+        val steps = listOf<() -> Unit>({ tagline.isVisible = false }, { plot.maxLines = 2 }, { people.isVisible = false }, { logo.maxHeight = dp(60) }, { title.maxLines = 1 }, { plot.maxLines = 1 })
+        for (step in steps) {
+            if (fits()) break
+            step()
+        }
+        column.requestLayout()
     }
 
     private fun renderTrailer() {
@@ -209,8 +239,7 @@ class MovieActivity : AppCompatActivity(), CardActions {
             if (d == null) return@launch
             tmdbTrailer = d.trailer
             renderTrailer()
-            d.tagline?.let { t -> findViewById<TextView>(R.id.movie_tagline).apply { text = t; isVisible = true } }
-            fitColumn()
+            d.tagline?.let { t -> findViewById<TextView>(R.id.movie_tagline).text = t }
             val meta = listOfNotNull(
                 (if (d.brief.year > 0) d.brief.year.toString() else null), d.cert,
                 d.runtime.takeIf { it > 0 }?.let { if (it >= 60) "${it / 60}h ${it % 60}m" else "${it}m" },
@@ -228,12 +257,14 @@ class MovieActivity : AppCompatActivity(), CardActions {
                 text = people.joinToString("   ·   ")
                 isVisible = people.isNotEmpty()
             }
+            fitColumn()
             Tmdb.img(d.logo, "w500")?.let { url ->
                 val logo = findViewById<ImageView>(R.id.movie_logo)
                 logo.load(url) {
                     listener(onSuccess = { _, _ ->
                         logo.isVisible = true
                         findViewById<TextView>(R.id.movie_title).isVisible = false
+                        fitColumn()
                     })
                 }
             }
@@ -259,12 +290,12 @@ class MovieActivity : AppCompatActivity(), CardActions {
             progressRow.isVisible = true
             progress.progress = (p.first * 100 / p.second).toInt()
             progressText.text = minutesLeft(p.first, p.second)
-            if (::trailerButton.isInitialized) fitColumn()
         } else {
             playButton.text = "Play"
             restartButton.isVisible = false
             progressRow.isVisible = false
         }
+        fitColumn()
     }
 
     private fun loadDetails() {
@@ -277,10 +308,12 @@ class MovieActivity : AppCompatActivity(), CardActions {
                 if (d.ext.isNotBlank() && item.id == base?.id && d.ext != item.ext) item = item.copy(ext = d.ext)
                 providerTrailer = Tmdb.youtubeId(d.trailer)
                 renderTrailer()
-                findViewById<TextView>(R.id.movie_meta).text = listOfNotNull(
+                // TMDB's line, when it's there, says more.
+                if (!tmdbPeople) findViewById<TextView>(R.id.movie_meta).text = listOfNotNull(
                     d.year, shortDuration(d.duration), d.genre, d.rating?.let { "★ $it" }
                 ).joinToString("  ·  ")
                 if (findViewById<TextView>(R.id.movie_plot).text.isNullOrBlank()) findViewById<TextView>(R.id.movie_plot).text = d.plot.orEmpty()
+                fitColumn()
                 if (tmdbPeople) return@launch
                 val people = listOfNotNull(
                     d.director?.takeIf { it.isNotBlank() }?.let { "Director  $it" },
@@ -298,8 +331,13 @@ class MovieActivity : AppCompatActivity(), CardActions {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                findViewById<TextView>(R.id.movie_plot).text = "Couldn't load the details: ${friendlyError(e)}"
-                item.image?.let { findViewById<ImageView>(R.id.movie_backdrop).load(it) }
+                // Only worth saying when TMDB hasn't filled the page already.
+                if (Tmdb.artFor(base ?: item) == null) {
+                    val plot = findViewById<TextView>(R.id.movie_plot)
+                    if (plot.text.isNullOrBlank()) plot.text = "Couldn't load the details: ${friendlyError(e)}"
+                    item.image?.let { findViewById<ImageView>(R.id.movie_backdrop).load(it) }
+                    fitColumn()
+                }
             }
         }
     }

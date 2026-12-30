@@ -462,10 +462,11 @@ object Prefs {
         touch("orderCats")
     }
 
+    /** Back to the provider's order; hidden categories stay hidden. */
     fun resetCategories(kind: Kind) {
-        sp.edit().remove(xk("hide_cat_${kind.name}")).remove(xk("order_cat_${kind.name}")).apply()
+        sp.edit().remove(xk("order_cat_${kind.name}")).apply()
         arrangeVersion++
-        touch("hiddenCats", "orderCats")
+        touch("orderCats")
     }
 
     // ---- Hidden channels ----

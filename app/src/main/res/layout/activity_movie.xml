@@ -51,6 +51,7 @@
     </LinearLayout>
 
     <LinearLayout
+        android:id="@+id/movie_column"
         android:layout_width="580dp"
         android:layout_height="wrap_content"
         android:layout_marginStart="40dp"
